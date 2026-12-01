@@ -16,6 +16,7 @@
 import { env } from 'cloudflare:workers';
 import overlaySource from '../../../scripts/overlay.js?raw';
 import { origins } from '../../../lib/origins.js';
+import { normalizeSiteUrl } from '../../../lib/util.js';
 
 const SANDBOX_FLAGS = 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals';
 const SANDBOX = `sandbox ${SANDBOX_FLAGS}`;
@@ -60,6 +61,51 @@ try{if(navigator.serviceWorker)navigator.serviceWorker.register=function(){retur
 })();</script>`;
 }
 
+/*
+ * Module scripts (<script type="module">, modulepreload) are always fetched with CORS.
+ * Many sites only allow their own origin (e.g. an R2 bucket that allows *.webflow.io), so
+ * inside the proxy those scripts fail and page-load animations never run. We serve them
+ * through /p/{canvas}/__x/{host}/{path}, which keeps relative imports working (chunks
+ * resolve against the same prefix) and adds `access-control-allow-origin: *`.
+ */
+const ASSET = '/__x/';
+const ASSET_TYPES = /javascript|ecmascript|text\/css|json|wasm|font\//i;
+
+function assetUrl(proxyBase, abs) {
+  const u = new URL(abs);
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  return `${proxyBase}${ASSET}${u.host}${u.pathname}${u.search}`;
+}
+
+async function proxyAsset(rest, url) {
+  const m = /^\/__x\/([^/]+)(\/.*)?$/.exec(rest);
+  if (!m) return new Response('Bad asset path', { status: 400 });
+  let target;
+  try {
+    target = new URL(normalizeSiteUrl(`https://${m[1]}${m[2] || '/'}${url.search}`));
+  } catch {
+    return new Response('Blocked host', { status: 403 });
+  }
+  let res;
+  try {
+    res = await fetch(target.toString(), { headers: { 'user-agent': UA, accept: '*/*' } });
+  } catch {
+    return new Response('Upstream error', { status: 502 });
+  }
+  const type = res.headers.get('content-type') || '';
+  // Only scripts, styles, fonts and data: this is not a general-purpose open proxy.
+  if (res.ok && !ASSET_TYPES.test(type)) return new Response('Unsupported asset type', { status: 415 });
+  return new Response(res.body, {
+    status: res.status,
+    headers: {
+      'content-type': type || 'application/octet-stream',
+      'access-control-allow-origin': '*',
+      'cache-control': res.ok ? 'public, max-age=300' : 'no-store',
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}
+
 export async function GET({ params, request, url }) {
   const o = origins(url);
   // In isolated mode the proxy only lives on the proxy origin (and the app never serves sites).
@@ -73,6 +119,7 @@ export async function GET({ params, request, url }) {
   const site = new URL(canvas.url);
   const prefix = `/p/${canvas.id}`;
   const rest = url.pathname.slice(prefix.length) || '/';
+  if (rest.startsWith(ASSET)) return proxyAsset(rest, url);
   const target = new URL(rest + url.search, site.origin);
 
   let res;
@@ -100,7 +147,21 @@ export async function GET({ params, request, url }) {
     return Response.redirect(finalUrl.href, 302);
   }
 
+  const proxyBase = url.origin + prefix;
+  const viaProxy = (attr) => ({
+    element(el) {
+      const v = el.getAttribute(attr);
+      if (!v) return;
+      try {
+        const next = assetUrl(proxyBase, new URL(v, finalUrl).href);
+        if (next) el.setAttribute(attr, next);
+      } catch {}
+    },
+  });
+
   const rewritten = new HTMLRewriter()
+    .on('script[type="module"][src]', viaProxy('src'))
+    .on('link[rel="modulepreload"][href]', viaProxy('href'))
     .on('meta[http-equiv]', {
       element(el) {
         const v = (el.getAttribute('http-equiv') || '').toLowerCase();
