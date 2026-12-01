@@ -1,0 +1,24 @@
+{
+  "name": "thunderclap-feedback",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro build && wrangler dev",
+    "db:migrate:local": "wrangler d1 migrations apply thunderclap-feedback --local",
+    "db:migrate:remote": "wrangler d1 migrations apply thunderclap-feedback --remote",
+    "deploy": "astro build && wrangler deploy && wrangler deploy --name thunderclap-feedback-proxy",
+    "deploy:app": "astro build && wrangler deploy",
+    "deploy:proxy": "astro build && wrangler deploy --name thunderclap-feedback-proxy",
+    "cf-typegen": "wrangler types"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^14.4.9",
+    "astro": "^7.4.13"
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.1"
+  }
+}

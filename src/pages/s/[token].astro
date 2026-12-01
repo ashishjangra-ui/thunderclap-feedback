@@ -1,0 +1,33 @@
+---
+import { env } from 'cloudflare:workers';
+import Base from '../../layouts/Base.astro';
+import Review from '../../components/Review.astro';
+
+const token = String(Astro.params.token || '');
+const canvas = token.length <= 64
+  ? await env.DB.prepare('SELECT * FROM canvases WHERE share_token = ? AND share_enabled = 1 AND archived = 0').bind(token).first()
+  : null;
+// Signed-in team members opening a client link get the full team controls.
+const role = Astro.locals.user ? 'team' : 'guest';
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+---
+{canvas ? (
+  <Base title={canvas.name} bodyClass="review-page" noindex>
+    <Review canvas={canvas} role={role} shareToken={token} />
+  </Base>
+) : (
+  <Base title="Link unavailable" noindex>
+    <main class="gone">
+      <img src="/logo.svg" alt="Thunderclap" width="205" height="21" />
+      <span class="eyebrow">Link unavailable</span>
+      <h1>This review link isn't active.</h1>
+      <p class="muted">It may have been reset or turned off. Ask the Thunderclap team for a new link.</p>
+    </main>
+  </Base>
+)}
+
+<style>
+  .gone { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 18px; text-align: center; padding: 24px; }
+  .gone img { height: 16px; width: auto; margin-bottom: 24px; }
+  .gone h1 { font-size: clamp(28px, 4vw, 44px); }
+</style>

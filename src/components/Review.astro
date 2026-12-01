@@ -1,0 +1,252 @@
+---
+/**
+ * The review workspace: site canvas (proxied iframe) + comment sidebar.
+ * Used by the team view (/app/c/:id) and the client share view (/s/:token).
+ */
+interface Props {
+  canvas: { id: string; name: string; url: string; share_token: string; share_enabled: number; archived: number };
+  role: 'team' | 'guest';
+  shareToken?: string;
+}
+import { origins } from '../lib/origins.js';
+
+const { canvas, role, shareToken } = Astro.props;
+const user = Astro.locals.user;
+const site = new URL(canvas.url);
+const o = origins(Astro.url);
+// Isolated proxy origin: the site keeps its own origin. Otherwise: strict opaque sandbox.
+const sandbox = o.isolated
+  ? 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals'
+  : 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals';
+
+const config = {
+  proxyOrigin: o.proxy,
+  isolated: o.isolated,
+  canvasId: canvas.id,
+  name: canvas.name,
+  url: canvas.url,
+  origin: site.origin,
+  startPath: site.pathname + site.search,
+  role,
+  shareToken: role === 'guest' ? shareToken : null,
+  shareUrl: role === 'team' ? new URL(`/s/${canvas.share_token}`, Astro.url).href : null,
+  shareEnabled: !!canvas.share_enabled,
+  archived: !!canvas.archived,
+  user: user ? { name: user.name } : null,
+};
+---
+<div class="review" data-role={role}>
+  <header class="rv-top">
+    <div class="rv-left">
+      {role === 'team'
+        ? <a class="btn btn-ghost btn-sm back" href="/app" aria-label="Back to canvases">←</a>
+        : <img class="rv-logo" src="/logo.svg" alt="Thunderclap" width="205" height="21" />}
+      <div class="rv-title">
+        <strong>{canvas.name}</strong>
+        <span class="mono" id="rv-path">{site.hostname}</span>
+      </div>
+    </div>
+
+    <div class="rv-center">
+      <div class="seg" role="group" aria-label="Mode">
+        <button class="seg-btn" data-mode="browse" type="button" title="Browse the site (B)">Browse</button>
+        <button class="seg-btn active" data-mode="comment" type="button" title="Click to comment (C)"><span class="dot"></span>Comment</button>
+      </div>
+      <div class="seg" role="group" aria-label="Screen size">
+        <button class="seg-btn icon active" data-bp="desktop" type="button" title="Desktop"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
+        <button class="seg-btn icon" data-bp="tablet" type="button" title="Tablet (768px)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/></svg></button>
+        <button class="seg-btn icon" data-bp="mobile" type="button" title="Mobile (390px)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <button class="btn btn-ghost btn-sm" id="reload-btn" type="button" title="Reload page">↻</button>
+      <a class="btn btn-ghost btn-sm hide-sm" id="open-btn" href={canvas.url} target="_blank" rel="noopener">Open site ↗</a>
+      {role === 'team' && <button class="btn btn-primary btn-sm" id="share-btn" type="button">Share</button>}
+      <button class="btn btn-outline btn-sm sidebar-toggle" id="sidebar-toggle" type="button">Comments <span id="count-badge">0</span></button>
+    </div>
+  </header>
+
+  <div class="rv-body">
+    <section class="stage" id="stage">
+      <div class="frame-wrap" id="frame-wrap" data-bp="desktop">
+        <iframe
+          id="site-frame"
+          title={`Review of ${canvas.name}`}
+          sandbox={sandbox}
+          referrerpolicy="no-referrer"
+        ></iframe>
+        <div class="frame-loading" id="frame-loading">
+          <span class="spinner"></span>
+          <span class="mono">Loading {site.hostname}…</span>
+        </div>
+      </div>
+      <div class="mode-hint" id="mode-hint">Click anywhere on the page to leave a comment · <kbd>C</kbd> toggles</div>
+    </section>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-head">
+        <div class="sb-tabs" role="tablist">
+          <button class="sb-tab active" data-filter="open" type="button">Open <span id="open-count">0</span></button>
+          <button class="sb-tab" data-filter="resolved" type="button">Resolved <span id="resolved-count">0</span></button>
+        </div>
+        <select class="select sb-scope" id="scope" aria-label="Which pages">
+          <option value="page">This page</option>
+          <option value="all">All pages</option>
+        </select>
+      </div>
+      <div class="sb-list" id="thread-list"></div>
+      <div class="sb-detail" id="thread-detail" hidden></div>
+    </aside>
+  </div>
+</div>
+
+<dialog class="modal" id="guest-dialog">
+  <form class="modal-body" id="guest-form" novalidate>
+    <span class="eyebrow">Almost there</span>
+    <h2>Who's commenting?</h2>
+    <p class="muted">Your name is shown next to your comments so the team knows who to follow up with.</p>
+    <label class="field"><span>Your name</span><input class="input" name="name" required maxlength="80" autocomplete="name" /></label>
+    <label class="field"><span>Email (optional)</span><input class="input" name="email" type="email" maxlength="200" autocomplete="email" /></label>
+    <p class="form-error" id="guest-error"></p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+      <button class="btn btn-primary" type="submit">Continue</button>
+    </div>
+  </form>
+</dialog>
+
+{role === 'team' && (
+  <dialog class="modal" id="share-dialog">
+    <div class="modal-body">
+      <span class="eyebrow">Client access</span>
+      <h2>Share this canvas</h2>
+      <p class="muted">Anyone with this link can view the site and leave comments with just their name. No account needed.</p>
+      <div class="share-row">
+        <input class="input mono" id="share-url" readonly />
+        <button class="btn btn-primary" id="copy-share" type="button">Copy</button>
+      </div>
+      <label class="switch-row">
+        <input type="checkbox" id="share-enabled" />
+        <span>Link sharing enabled</span>
+      </label>
+      <div class="modal-actions">
+        <button class="btn btn-ghost btn-sm" id="regen-share" type="button">Reset link</button>
+        <span style="flex:1"></span>
+        <button class="btn btn-outline" type="button" data-close>Done</button>
+      </div>
+    </div>
+  </dialog>
+)}
+
+<script type="application/json" id="tc-config" set:html={JSON.stringify(config).replace(/</g, '\\u003c')} />
+<script src="../scripts/review.js"></script>
+
+<style is:global>
+  html, body { height: 100%; }
+  body.review-page { overflow: hidden; }
+  .review { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
+
+  .rv-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border-soft); background: var(--bg); min-width: 0; }
+  .rv-left, .rv-right, .rv-center { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .rv-left { flex: 1 1 0; }
+  .rv-right { flex: 1 1 0; justify-content: flex-end; }
+  .rv-logo { height: 12px; width: auto; margin-right: 8px; }
+  .back { font-size: 18px; padding: 6px 10px; }
+  .rv-title { display: grid; min-width: 0; line-height: 1.25; }
+  .rv-title strong { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rv-title span { font-size: 12px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .seg { display: inline-flex; padding: 3px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; }
+  .seg-btn { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .seg-btn.icon { padding: 6px 9px; }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn.active { background: var(--surface-2); color: var(--text); }
+  .seg-btn[data-mode="comment"].active { background: var(--green); color: var(--green-ink); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  .rv-body { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
+  .stage { position: relative; background: var(--bg-deep); background-image: radial-gradient(var(--border-soft) 1px, transparent 1px); background-size: 20px 20px; overflow: auto; display: flex; justify-content: center; min-height: 0; }
+  .frame-wrap { position: relative; width: 100%; height: 100%; background: #fff; transition: width .25s ease; }
+  .frame-wrap[data-bp="tablet"] { width: 768px; height: calc(100% - 40px); margin: 20px 0; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); flex: none; }
+  .frame-wrap[data-bp="mobile"] { width: 390px; height: min(calc(100% - 40px), 844px); margin: 20px 0; border-radius: 24px; overflow: hidden; box-shadow: var(--shadow); flex: none; }
+  .frame-wrap.commenting { box-shadow: inset 0 0 0 2px var(--green); }
+  .frame-wrap.commenting[data-bp="tablet"], .frame-wrap.commenting[data-bp="mobile"] { box-shadow: 0 0 0 2px var(--green), var(--shadow); }
+  #site-frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+  .frame-loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--bg); color: var(--muted); font-size: 13px; }
+  .frame-loading.slow::after { content: 'This is taking a while — the site may be slow or blocking automated requests.'; max-width: 340px; text-align: center; color: var(--muted-2); font-size: 13px; }
+  .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--surface-2); border-top-color: var(--green); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .mode-hint { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--border); color: var(--muted); font-size: 13px; padding: 8px 14px; border-radius: 999px; pointer-events: none; box-shadow: var(--shadow); white-space: nowrap; transition: opacity .3s; }
+  .mode-hint.fade { opacity: 0; }
+  kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; color: var(--text); }
+
+  .sidebar { border-left: 1px solid var(--border-soft); background: var(--bg); display: grid; grid-template-rows: auto 1fr; min-height: 0; position: relative; }
+  .sb-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border-soft); }
+  .sb-tabs { display: inline-flex; gap: 2px; }
+  .sb-tab { border: 0; background: transparent; color: var(--muted); padding: 7px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .sb-tab span { font-family: var(--mono); font-size: 11px; background: var(--surface-2); padding: 2px 6px; border-radius: 999px; margin-left: 4px; }
+  .sb-tab.active { color: var(--text); background: var(--surface); }
+  .sb-tab.active span { background: var(--green); color: var(--green-ink); }
+  .sb-scope { width: auto; padding: 6px 10px; font-size: 13px; border-radius: 8px; }
+  .sb-list { overflow-y: auto; padding: 8px; display: grid; gap: 6px; align-content: start; }
+  .sb-empty { padding: 32px 16px; text-align: center; color: var(--muted-2); font-size: 14px; display: grid; gap: 8px; }
+  .sb-empty strong { color: var(--text); font-weight: 500; font-size: 15px; }
+
+  .th-item { display: grid; grid-template-columns: auto 1fr; gap: 10px; padding: 12px; border-radius: 10px; border: 1px solid transparent; background: transparent; cursor: pointer; text-align: left; width: 100%; }
+  .th-item:hover { background: var(--surface); }
+  .th-item.active { background: var(--surface); border-color: var(--green); }
+  .th-num { width: 26px; height: 26px; border-radius: 50% 50% 50% 3px; background: var(--green); color: var(--green-ink); font: 700 11px/26px var(--mono); text-align: center; }
+  .th-item.resolved .th-num { background: var(--muted-2); color: var(--bg); }
+  .th-main { min-width: 0; display: grid; gap: 4px; }
+  .th-meta { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted-2); flex-wrap: wrap; }
+  .th-meta b { color: var(--text); font-weight: 600; font-size: 13px; }
+  .th-body { font-size: 14px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+  .th-sub { display: flex; gap: 8px; font-size: 12px; color: var(--muted-2); }
+  .th-sub .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .guest-tag { font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--yellow); border: 1px solid rgba(246,194,74,.4); border-radius: 999px; padding: 3px 6px; }
+
+  .sb-detail { position: absolute; inset: 0; background: var(--bg); display: grid; grid-template-rows: auto 1fr auto; min-height: 0; z-index: 2; }
+  .dt-head { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border-soft); }
+  .dt-head .grow { flex: 1; min-width: 0; display: grid; }
+  .dt-head .grow strong { font-size: 14px; white-space: nowrap; }
+  .dt-head .grow span { font-size: 12px; color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dt-comments { overflow-y: auto; padding: 16px; display: grid; gap: 18px; align-content: start; }
+  .cm { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+  .cm-av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--green); font: 500 11px var(--mono); }
+  .cm.guest .cm-av { color: var(--yellow); }
+  .cm-head { display: flex; gap: 8px; align-items: center; font-size: 13px; flex-wrap: wrap; }
+  .cm-head b { font-weight: 600; }
+  .cm-head time { color: var(--muted-2); font-size: 12px; }
+  .cm-del { margin-left: auto; background: none; border: 0; color: var(--muted-2); cursor: pointer; font-size: 12px; padding: 0; opacity: 0; }
+  .cm:hover .cm-del { opacity: 1; }
+  .cm-del:hover { color: var(--red); }
+  .cm-body { font-size: 14px; color: var(--text-2); white-space: pre-wrap; word-break: break-word; margin-top: 4px; }
+  .dt-reply { border-top: 1px solid var(--border-soft); padding: 12px; display: grid; gap: 8px; }
+  .dt-reply .textarea { min-height: 64px; font-size: 14px; }
+  .dt-reply-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .dt-reply-row .hint { font: 11px var(--mono); color: var(--muted-2); }
+
+  .share-row { display: flex; gap: 8px; }
+  .share-row .input { font-size: 13px; }
+  .switch-row { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+  .switch-row input { width: 18px; height: 18px; accent-color: var(--green); }
+
+  .sidebar-toggle { display: none; }
+  #count-badge { font-family: var(--mono); font-size: 11px; background: var(--green); color: var(--green-ink); border-radius: 999px; padding: 1px 6px; }
+
+  @media (max-width: 1100px) {
+    .hide-sm { display: none; }
+    .rv-body { grid-template-columns: 1fr 320px; }
+  }
+  @media (max-width: 860px) {
+    .rv-top { flex-wrap: wrap; }
+    .rv-center { order: 3; width: 100%; justify-content: center; }
+    .rv-body { grid-template-columns: 1fr; }
+    .sidebar { position: fixed; top: 0; right: 0; bottom: 0; width: min(380px, 100%); z-index: 40; transform: translateX(100%); transition: transform .25s ease; box-shadow: var(--shadow); }
+    .sidebar.open { transform: none; }
+    .sidebar-toggle { display: inline-flex; }
+    .seg-btn[data-bp="tablet"] { display: none; }
+    .rv-logo { display: none; }
+  }
+</style>

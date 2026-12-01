@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "thunderclap-feedback",
+  "main": "@astrojs/cloudflare/entrypoints/server",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./dist", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+
+  // The free *.workers.dev URL stays on: it serves as the isolated proxy origin.
+  "workers_dev": true,
+  // The app itself lives on your own domain. Uncomment after the zone is on Cloudflare:
+  // "routes": [{ "pattern": "feedback.thethunderclap.com", "custom_domain": true }],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "thunderclap-feedback",
+      "database_id": "9ba8d2ed-787f-487b-beed-f883e3294d4a",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // Who may create a team account. Comma-separated email domains. Empty = anyone.
+    "ALLOWED_EMAIL_DOMAINS": "thethunderclap.com",
+
+    // Origin isolation (recommended). Both hostnames point at this same Worker.
+    // APP_ORIGIN   = where the team and clients open the tool.
+    // PROXY_ORIGIN = where reviewed websites are served. Use a different *site*
+    //                (workers.dev is ideal), not a subdomain of the app's domain.
+    // Leave both empty to fall back to strict-sandbox mode on a single origin.
+    // The proxy is the same code deployed a second time: npm run deploy:proxy
+    "APP_ORIGIN": "https://thunderclap-feedback.ashish-jangra.workers.dev",
+    "PROXY_ORIGIN": "https://thunderclap-feedback-proxy.ashish-jangra.workers.dev"
+  }
+}

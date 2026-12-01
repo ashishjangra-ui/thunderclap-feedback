@@ -1,0 +1,102 @@
+# Thunderclap Feedback
+
+Website feedback tool in the Thunderclap brand: paste a URL, click anywhere on the live
+site to pin a comment, share one link with the client, and resolve threads as you ship.
+
+Built with **Astro 7** (server output) on **Cloudflare Workers**, with **D1** for data.
+UI is plain `.astro` components + vanilla JS modules (no front-end framework).
+
+## How it works
+
+```
+Team / client browser
+ ├─ App origin (feedback.thethunderclap.com)      Astro pages + /api/*  →  D1
+ │    └─ <iframe> ───────────────────────────────┐
+ └─ Proxy origin (…workers.dev)  /p/{canvas}/{path}
+        Worker fetches the real page, HTMLRewriter injects:
+          • <base href>  → CSS/JS/images load straight from the real site
+          • a small shim  → history/pushState stay inside the proxy
+          • overlay.js    → pins, click-to-comment, composer (Shadow DOM)
+        overlay ⇄ review UI talk via postMessage (origins checked both ways)
+```
+
+- Pins anchor to a CSS selector + % offset inside the clicked element, so they follow
+  the element across scroll and Desktop / Tablet / Mobile widths. If the element is gone,
+  they fall back to page coordinates (shown dashed).
+- Team members sign up with an allowed email domain. Clients never need an account:
+  the share link (`/s/{token}`) lets them read and comment with just their name.
+  Only the team can resolve or delete.
+
+## Project layout
+
+```
+src/
+  middleware.js              session lookup, CSRF origin check, proxy-origin lockdown
+  lib/                       util, auth (PBKDF2 + D1 sessions), access, threads, origins
+  pages/
+    index.astro              landing page
+    login.astro, signup.astro
+    app/index.astro          canvases dashboard
+    app/c/[id].astro         team review workspace
+    s/[token].astro          client share link
+    p/[id]/[...path].js      site proxy
+    api/…                    JSON API (auth, canvases, threads, comments)
+  components/Review.astro    review workspace UI (shared by team + client)
+  scripts/                   browser JS: dashboard.js, review.js, overlay.js, ui.js
+  styles/global.css          Thunderclap tokens (#0f1518, #abe5b1, DM Sans / DM Mono)
+migrations/0001_init.sql     D1 schema
+```
+
+## Run locally
+
+```powershell
+npm install
+npm run db:migrate:local
+npm run dev
+```
+
+Open http://localhost:4321, sign up with an `@thethunderclap.com` email, create a canvas.
+`.dev.vars` serves reviewed sites from `http://proxy.localhost:4321` so local dev mirrors
+production's two-origin isolation.
+
+## Deploy to Cloudflare
+
+1. Log in and create the database, then paste the printed `database_id` into `wrangler.jsonc`:
+   ```powershell
+   npx wrangler login
+   npx wrangler d1 create thunderclap-feedback
+   ```
+2. Apply the schema to the remote database:
+   ```powershell
+   npm run db:migrate:remote
+   ```
+3. Deploy (builds once, deploys two Workers from the same code and database):
+   ```powershell
+   npm run deploy
+   ```
+   - App: `https://thunderclap-feedback.ashish-jangra.workers.dev`
+   - Proxy: `https://thunderclap-feedback-proxy.ashish-jangra.workers.dev` (only serves `/p/…`)
+4. Optional custom domain for the app: uncomment `routes` in `wrangler.jsonc`
+   (e.g. `feedback.thethunderclap.com`), set `APP_ORIGIN` to it, and run `npm run deploy:app`
+   then `npm run deploy:proxy`. Keep the proxy on workers.dev.
+
+Without `APP_ORIGIN`/`PROXY_ORIGIN`, everything runs on one origin and proxied sites are
+locked in a strict sandbox. That is safe, but some third-party widgets on reviewed sites
+(HubSpot forms, chat bubbles, anything using storage) won't work.
+
+## Security notes
+
+- Reviewed sites never run on the app origin. In isolated mode they live on a separate
+  site (`workers.dev` is on the Public Suffix List, so it can't set cookies for your domain);
+  in fallback mode they run in an opaque-origin sandbox.
+- The proxy only fetches the canvas's own host, rejects private/local addresses, and is only
+  frameable by the app (`frame-ancestors`).
+- Session cookies are `HttpOnly`, `SameSite=Lax`; D1 stores only a SHA-256 of the token.
+- Every state-changing API call must carry the app's own `Origin`.
+
+## Ideas for next steps
+
+- Email/Slack notifications on new client comments (Cloudflare Queues + a mail provider).
+- Screenshot attachments per comment (R2).
+- Real-time updates via Durable Objects instead of 20-second polling.
+- Login-protected staging sites (pass basic-auth credentials per canvas).

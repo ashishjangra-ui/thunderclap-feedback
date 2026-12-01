@@ -1,0 +1,54 @@
+---
+interface Props { mode: 'login' | 'signup' }
+const { mode } = Astro.props;
+const isSignup = mode === 'signup';
+---
+<main class="auth">
+  <a class="brand" href="/"><img src="/logo.svg" alt="Thunderclap" width="205" height="21" /><span class="tag">Feedback</span></a>
+  <form class="card auth-card" id="auth-form" data-mode={mode} novalidate>
+    <div class="auth-head">
+      <span class="eyebrow">{isSignup ? 'Team account' : 'Welcome back'}</span>
+      <h1>{isSignup ? 'Create your account' : 'Log in'}</h1>
+    </div>
+    {isSignup && (
+      <label class="field"><span>Name</span><input class="input" name="name" autocomplete="name" required maxlength="80" /></label>
+    )}
+    <label class="field"><span>Work email</span><input class="input" name="email" type="email" autocomplete="email" required /></label>
+    <label class="field"><span>Password</span><input class="input" name="password" type="password" autocomplete={isSignup ? 'new-password' : 'current-password'} required minlength={isSignup ? 8 : undefined} /></label>
+    <p class="form-error" id="auth-error" role="alert"></p>
+    <button class="btn btn-primary btn-lg" type="submit">{isSignup ? 'Create account' : 'Log in'}</button>
+    <p class="muted switch">
+      {isSignup ? <>Already have an account? <a href="/login">Log in</a></> : <>New to the team? <a href="/signup">Create an account</a></>}
+    </p>
+  </form>
+</main>
+
+<script>
+  import { api } from '../scripts/ui.js';
+  const form = document.getElementById('auth-form');
+  const errorEl = document.getElementById('auth-error');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector('button[type="submit"]');
+    const data = Object.fromEntries(new FormData(form));
+    errorEl.textContent = '';
+    btn.disabled = true;
+    try {
+      await api(`/api/auth/${form.dataset.mode}`, { method: 'POST', body: data });
+      const next = new URLSearchParams(location.search).get('next');
+      location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : '/app';
+    } catch (err) {
+      errorEl.textContent = err.message;
+      btn.disabled = false;
+    }
+  });
+</script>
+
+<style>
+  .auth { min-height: 100vh; display: grid; place-items: center; align-content: center; gap: 28px; padding: 32px 16px; }
+  .auth-card { width: min(420px, 100%); padding: 32px; display: grid; gap: 18px; }
+  .auth-head { display: grid; gap: 12px; margin-bottom: 4px; }
+  .auth-head h1 { font-size: 32px; }
+  .switch { font-size: 14px; text-align: center; }
+  .switch a { color: var(--green); }
+</style>

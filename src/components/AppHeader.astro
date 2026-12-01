@@ -1,0 +1,27 @@
+---
+const user = Astro.locals.user;
+---
+<header class="app-header">
+  <a class="brand" href="/app"><img src="/logo.svg" alt="Thunderclap" width="205" height="21" /><span class="tag">Feedback</span></a>
+  {user && (
+    <div class="who">
+      <span class="avatar mono" title={user.email}>{user.name.split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase()}</span>
+      <span class="who-name">{user.name}</span>
+      <button class="btn btn-ghost btn-sm" id="logout-btn" type="button">Log out</button>
+    </div>
+  )}
+</header>
+
+<script>
+  import { api } from '../scripts/ui.js';
+  document.getElementById('logout-btn')?.addEventListener('click', async () => {
+    try { await api('/api/auth/logout', { method: 'POST' }); } finally { location.href = '/login'; }
+  });
+</script>
+
+<style>
+  .who { display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: var(--green-ink); font-size: 12px; font-weight: 500; }
+  .who-name { font-size: 14px; color: var(--muted); }
+  @media (max-width: 560px) { .who-name { display: none; } }
+</style>

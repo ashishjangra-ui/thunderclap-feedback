@@ -1,0 +1,125 @@
+---
+import Base from '../layouts/Base.astro';
+const user = Astro.locals.user;
+---
+<Base>
+  <header class="app-header landing-nav">
+    <a class="brand" href="/"><img src="/logo.svg" alt="Thunderclap" width="205" height="21" /><span class="tag">Feedback</span></a>
+    <nav class="nav-links">
+      {user
+        ? <a class="btn btn-primary btn-sm" href="/app">Open dashboard</a>
+        : <><a class="btn btn-ghost btn-sm" href="/login">Log in</a><a class="btn btn-primary btn-sm" href="/signup">Get started</a></>}
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="grid-bg" aria-hidden="true"></div>
+      <div class="container hero-inner">
+        <span class="eyebrow">Website feedback, without the chaos</span>
+        <h1>Click anywhere on a live site. <span class="accent">Leave feedback that sticks.</span></h1>
+        <p class="lead">Paste a URL, drop pinned comments on any element, and share one link with your client. No screenshots, no spreadsheets, no “which button did you mean?”.</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg" href={user ? '/app' : '/signup'}>Start a review</a>
+          <a class="btn btn-outline btn-lg" href="#how">How it works</a>
+        </div>
+
+        <div class="mock" aria-hidden="true">
+          <div class="mock-bar"><i></i><i></i><i></i><span class="mono">yourclient.com/pricing</span></div>
+          <div class="mock-body">
+            <div class="mock-site">
+              <div class="ms-h"></div><div class="ms-p"></div><div class="ms-p short"></div>
+              <div class="ms-cards"><div></div><div></div><div></div></div>
+            </div>
+            <span class="mpin" style="left:22%;top:26%">1</span>
+            <span class="mpin" style="left:63%;top:62%">2</span>
+            <span class="mpin resolved" style="left:84%;top:40%">3</span>
+            <div class="mock-note"><b>Priya · Client</b><p>Can the headline be bigger on mobile?</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="container steps" id="how">
+      <span class="eyebrow">How it works</span>
+      <h2>Three steps. Zero back-and-forth.</h2>
+      <div class="step-grid">
+        <article class="card step"><span class="num mono">01</span><h3>Paste a URL</h3><p class="muted">Any live or staging website. We load it in a review canvas with all its real styles and scripts.</p></article>
+        <article class="card step"><span class="num mono">02</span><h3>Click to comment</h3><p class="muted">Switch to comment mode and click any element. The pin stays attached to it across scroll and screen sizes.</p></article>
+        <article class="card step"><span class="num mono">03</span><h3>Share &amp; resolve</h3><p class="muted">Send one link. Clients comment with just their name. Your team replies and resolves as you ship fixes.</p></article>
+      </div>
+    </section>
+
+    <section class="container features">
+      <div class="feat"><span class="badge badge-green">Desktop · Tablet · Mobile</span><p>Review every breakpoint from one place.</p></div>
+      <div class="feat"><span class="badge badge-green">Multi-page</span><p>Browse the whole site; pins are tracked per page.</p></div>
+      <div class="feat"><span class="badge badge-green">No client sign-up</span><p>Guests comment through a private share link.</p></div>
+      <div class="feat"><span class="badge badge-green">Built on Cloudflare</span><p>Fast everywhere, scales with your team.</p></div>
+    </section>
+  </main>
+
+  <footer class="container foot">
+    <img src="/logo-footer.svg" alt="Thunderclap" width="160" height="16" />
+    <span class="muted mono">Internal feedback tool · thethunderclap.com</span>
+  </footer>
+</Base>
+
+<style>
+  .landing-nav { border-bottom-color: transparent; }
+  .nav-links { display: flex; gap: 8px; align-items: center; }
+  .hero { position: relative; overflow: hidden; padding: 72px 0 40px; }
+  .grid-bg {
+    position: absolute; inset: 0;
+    background-image: linear-gradient(var(--border-soft) 1px, transparent 1px), linear-gradient(90deg, var(--border-soft) 1px, transparent 1px);
+    background-size: 64px 64px; opacity: .35;
+    mask-image: radial-gradient(ellipse at 50% 0%, #000 20%, transparent 70%);
+  }
+  .hero-inner { position: relative; display: grid; gap: 24px; justify-items: center; text-align: center; }
+  .hero h1 { font-size: clamp(40px, 6.4vw, 84px); max-width: 15ch; }
+  .accent { color: var(--green); }
+  .lead { font-size: clamp(17px, 1.6vw, 20px); color: var(--muted); max-width: 60ch; }
+  .hero-cta { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+
+  .mock { width: min(980px, 100%); margin-top: 32px; border: 1px solid var(--border); border-radius: 16px; overflow: hidden; background: var(--surface); box-shadow: var(--shadow); text-align: left; }
+  .mock-bar { display: flex; align-items: center; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .mock-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--surface-2); }
+  .mock-bar span { margin-left: 12px; font-size: 12px; color: var(--muted-2); }
+  .mock-body { position: relative; padding: 32px; }
+  .mock-site { display: grid; gap: 14px; }
+  .ms-h { height: 34px; width: 55%; border-radius: 6px; background: var(--surface-2); }
+  .ms-p { height: 12px; width: 75%; border-radius: 6px; background: var(--border-soft); }
+  .ms-p.short { width: 45%; }
+  .ms-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 12px; }
+  .ms-cards div { height: 140px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--border-soft); }
+  .mpin { position: absolute; width: 30px; height: 30px; border-radius: 50% 50% 50% 3px; border: 2px solid var(--bg); background: var(--green); color: var(--green-ink); font: 700 12px/26px var(--mono); text-align: center; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  .mpin.resolved { background: var(--muted-2); color: var(--bg); }
+  .mock-note { position: absolute; left: calc(22% + 40px); top: 18%; width: 240px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px; font-size: 14px; box-shadow: var(--shadow); }
+  .mock-note b { font-size: 12px; color: var(--green); font-family: var(--mono); font-weight: 500; }
+
+  .steps { padding: 96px 0 48px; display: grid; gap: 16px; }
+  .steps h2 { font-size: clamp(32px, 4vw, 52px); margin-bottom: 16px; }
+  .step-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .step { padding: 28px; display: grid; gap: 12px; align-content: start; }
+  .step h3 { font-size: 24px; }
+  .num { color: var(--green); font-size: 13px; }
+
+  .features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; padding: 24px 0 96px; }
+  .feat { display: grid; gap: 10px; align-content: start; padding-top: 20px; border-top: 1px solid var(--border); }
+  .feat p { color: var(--muted); font-size: 15px; }
+  .badge { justify-self: start; }
+
+  .foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 32px 0 48px; border-top: 1px solid var(--border-soft); flex-wrap: wrap; }
+  .foot img { height: 14px; width: auto; }
+  .foot span { font-size: 12px; }
+
+  @media (max-width: 860px) {
+    .step-grid, .features { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 600px) {
+    .hero { padding-top: 40px; }
+    .step-grid, .features { grid-template-columns: 1fr; }
+    .mock-body { padding: 18px; }
+    .ms-cards div { height: 80px; }
+    .mock-note { display: none; }
+  }
+</style>

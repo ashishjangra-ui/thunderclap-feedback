@@ -1,0 +1,97 @@
+---
+import Base from '../../layouts/Base.astro';
+import AppHeader from '../../components/AppHeader.astro';
+---
+<Base title="Canvases" noindex>
+  <AppHeader />
+  <main class="container dash">
+    <div class="dash-head">
+      <div>
+        <span class="eyebrow">Workspace</span>
+        <h1>Canvases</h1>
+      </div>
+      <button class="btn btn-primary" id="new-btn" type="button">+ New canvas</button>
+    </div>
+
+    <div class="toolbar">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="active" role="tab" aria-selected="true">Active</button>
+        <button class="tab" data-tab="archived" role="tab" aria-selected="false">Archived</button>
+      </div>
+      <input class="input search" id="search" type="search" placeholder="Search canvases…" aria-label="Search canvases" />
+    </div>
+
+    <div class="grid" id="grid" aria-live="polite">
+      <div class="skeleton card"></div><div class="skeleton card"></div><div class="skeleton card"></div>
+    </div>
+
+    <div class="empty card" id="empty" hidden>
+      <span class="eyebrow">Nothing here yet</span>
+      <h2>Start your first review</h2>
+      <p class="muted">Paste a website URL to open it in a review canvas, then click anywhere to leave feedback.</p>
+      <button class="btn btn-primary" id="empty-new" type="button">+ New canvas</button>
+    </div>
+  </main>
+
+  <dialog class="modal" id="new-dialog">
+    <form class="modal-body" id="new-form" method="dialog" novalidate>
+      <h2>New canvas</h2>
+      <label class="field"><span>Website URL</span><input class="input" name="url" placeholder="https://client-site.com" required autocomplete="url" /></label>
+      <label class="field"><span>Name (optional)</span><input class="input" name="name" placeholder="Client site – v2 review" maxlength="120" /></label>
+      <p class="form-error" id="new-error"></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" value="cancel" formnovalidate type="button" data-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Create &amp; open</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="edit-dialog">
+    <form class="modal-body" id="edit-form" novalidate>
+      <h2>Canvas settings</h2>
+      <label class="field"><span>Name</span><input class="input" name="name" required maxlength="120" /></label>
+      <label class="field"><span>Website URL</span><input class="input" name="url" required /></label>
+      <p class="form-error" id="edit-error"></p>
+      <div class="modal-actions">
+        <button class="btn btn-danger" type="button" id="delete-btn">Delete</button>
+        <span style="flex:1"></span>
+        <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+</Base>
+
+<script src="../../scripts/dashboard.js"></script>
+
+<style>
+  .dash { padding: 40px 0 80px; display: grid; gap: 24px; }
+  .dash-head { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; }
+  .dash-head h1 { font-size: clamp(36px, 5vw, 56px); margin-top: 12px; }
+  .toolbar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .tabs { display: inline-flex; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; }
+  .tab { border: 0; background: transparent; color: var(--muted); padding: 8px 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 500; }
+  .tab.active { background: var(--surface-2); color: var(--text); }
+  .search { max-width: 300px; border-radius: 999px; padding: 9px 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .skeleton { height: 190px; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .5; } }
+  .empty { padding: 48px 32px; display: grid; gap: 14px; justify-items: start; }
+  .empty h2 { font-size: 32px; }
+  @media (max-width: 560px) { .search { max-width: none; width: 100%; } }
+</style>
+
+<style is:global>
+  .canvas-card { position: relative; display: grid; gap: 16px; padding: 20px; text-decoration: none; transition: border-color .15s, transform .15s; }
+  .canvas-card:hover { border-color: var(--green); transform: translateY(-2px); }
+  .cc-top { display: flex; gap: 12px; align-items: center; }
+  .cc-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--surface-2); display: grid; place-items: center; overflow: hidden; flex: none; font: 600 16px var(--mono); color: var(--green); }
+  .cc-icon img { width: 22px; height: 22px; }
+  .cc-title { min-width: 0; }
+  .cc-title h3 { font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+  .cc-title p { font: 13px var(--mono); color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cc-stats { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cc-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-2); border-top: 1px solid var(--border-soft); padding-top: 14px; }
+  .cc-actions { display: flex; gap: 4px; }
+  .cc-actions .btn { position: relative; z-index: 1; }
+</style>

@@ -1,0 +1,8 @@
+---
+import Base from '../layouts/Base.astro';
+import AuthForm from '../components/AuthForm.astro';
+if (Astro.locals.user) return Astro.redirect('/app');
+---
+<Base title="Sign up" noindex>
+  <AuthForm mode="signup" />
+</Base>

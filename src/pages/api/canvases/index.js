@@ -1,0 +1,33 @@
+import { env } from 'cloudflare:workers';
+import { handler, json, readJson, str, randomId, now, normalizeSiteUrl } from '../../../lib/util.js';
+import { requireUser } from '../../../lib/access.js';
+
+// GET /api/canvases — every canvas in the workspace with comment counts.
+export const GET = handler(async ({ locals }) => {
+  requireUser(locals.user);
+  const { results } = await env.DB.prepare(
+    `SELECT c.id, c.name, c.url, c.share_token, c.share_enabled, c.archived, c.created_at, c.updated_at,
+            u.name AS created_by_name,
+            (SELECT COUNT(*) FROM threads t WHERE t.canvas_id = c.id AND t.status = 'open') AS open_count,
+            (SELECT COUNT(*) FROM threads t WHERE t.canvas_id = c.id AND t.status = 'resolved') AS resolved_count,
+            (SELECT MAX(t.updated_at) FROM threads t WHERE t.canvas_id = c.id) AS last_activity
+     FROM canvases c LEFT JOIN users u ON u.id = c.created_by
+     ORDER BY COALESCE((SELECT MAX(t.updated_at) FROM threads t WHERE t.canvas_id = c.id), c.updated_at) DESC`
+  ).all();
+  return json({ canvases: results });
+});
+
+// POST /api/canvases — { name, url }
+export const POST = handler(async ({ request, locals }) => {
+  requireUser(locals.user);
+  const body = await readJson(request);
+  const url = normalizeSiteUrl(body.url);
+  const name = str(body.name, { max: 120, name: 'Name' }) || new URL(url).hostname.replace(/^www\./, '');
+  const id = randomId(16);
+  const t = now();
+  await env.DB.prepare(
+    `INSERT INTO canvases (id, name, url, share_token, share_enabled, archived, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, 0, ?, ?, ?)`
+  ).bind(id, name, url, randomId(24), locals.user.id, t, t).run();
+  return json({ canvas: { id, name, url } }, 201);
+});
