@@ -1,0 +1,3 @@
+# Local dev: the app runs on localhost, proxied sites on proxy.localhost (a different origin).
+APP_ORIGIN=http://localhost:4321
+PROXY_ORIGIN=http://proxy.localhost:4321

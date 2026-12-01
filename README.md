@@ -47,10 +47,20 @@ src/
 migrations/0001_init.sql     D1 schema
 ```
 
-## Run locally
+## Live
+
+- App: https://thunderclap-feedback.ashish-jangra.workers.dev
+- Repo: https://github.com/ashishjangra-ui/thunderclap-feedback
+
+## Run locally (any machine)
+
+Needs Node 24 (see `.nvmrc`) and git.
 
 ```powershell
+git clone https://github.com/ashishjangra-ui/thunderclap-feedback.git
+cd thunderclap-feedback
 npm install
+copy .dev.vars.example .dev.vars
 npm run db:migrate:local
 npm run dev
 ```
@@ -79,6 +89,18 @@ production's two-origin isolation.
 4. Optional custom domain for the app: uncomment `routes` in `wrangler.jsonc`
    (e.g. `feedback.thethunderclap.com`), set `APP_ORIGIN` to it, and run `npm run deploy:app`
    then `npm run deploy:proxy`. Keep the proxy on workers.dev.
+
+### Auto-deploy from GitHub
+
+`.github/workflows/deploy.yml` applies migrations and deploys both Workers on every push to
+`main`. It skips (with a warning) until you add two repository secrets under
+**Settings → Secrets and variables → Actions**:
+
+- `CLOUDFLARE_ACCOUNT_ID`: shown on the Cloudflare dashboard (Workers & Pages → right sidebar).
+- `CLOUDFLARE_API_TOKEN`: create at dash.cloudflare.com/profile/api-tokens from the
+  "Edit Cloudflare Workers" template, and add **Account → D1 → Edit**.
+
+After that, the workflow is: edit → commit → push → live. `npm run deploy` still works by hand.
 
 Without `APP_ORIGIN`/`PROXY_ORIGIN`, everything runs on one origin and proxied sites are
 locked in a strict sandbox. That is safe, but some third-party widgets on reviewed sites
