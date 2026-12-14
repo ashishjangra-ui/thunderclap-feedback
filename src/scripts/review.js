@@ -900,10 +900,11 @@ labelPop.innerHTML = `
     <button type="button" class="lp-create-btn" data-lp="new">Create a new label</button>
   </div>
   <form class="lp-create-view" hidden>
-    <div class="lp-create-head"><button type="button" class="lp-back" data-lp="back" aria-label="Back to labels"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button><b>New label</b></div>
+    <div class="lp-create-head"><button type="button" class="lp-back" data-lp="back" aria-label="Back to labels"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button><b data-lp-title>New label</b></div>
     <input class="input" data-lp-name placeholder="Label name" maxlength="30" required aria-label="Label name" />
     <div class="lp-swatches" role="radiogroup" aria-label="Colour">${LABEL_COLORS.map((c) => `<button type="button" role="radio" class="lp-sw c-${c}" data-color="${c}" aria-label="${c}"><i class="lbl-dot"></i></button>`).join('')}</div>
-    <button type="submit" class="btn btn-primary btn-sm">Create label</button>
+    <button type="submit" class="btn btn-primary btn-sm" data-lp-submit>Create label</button>
+    <button type="button" class="lp-delete" data-lp="delete" hidden>Delete label</button>
   </form>`;
 document.body.appendChild(labelPop);
 const lpSearch = labelPop.querySelector('[data-lp-search]');
@@ -914,6 +915,11 @@ const lpName = labelPop.querySelector('[data-lp-name]');
 let lpAnchor = null;
 let lpColor = 'blue';
 let lpActive = 0;
+let lpEditing = null; // name of the label being edited, or null when creating
+const lpTitle = labelPop.querySelector('[data-lp-title]');
+const lpSubmit = labelPop.querySelector('[data-lp-submit]');
+const lpDelete = labelPop.querySelector('[data-lp="delete"]');
+const ICON_EDIT = '<svg class="ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 
 function lpThread() { return state.threads.find((x) => x.id === state.detailId); }
 function lpMatches() {
@@ -929,8 +935,11 @@ function renderLabelPop() {
   lpList.innerHTML = items.length
     ? items.map((l, i) => {
       const on = t.labels.some((x) => x.toLowerCase() === l.name.toLowerCase());
-      return `<button type="button" role="option" aria-selected="${on}" class="lp-item c-${esc(l.color)} ${i === lpActive ? 'active' : ''}" data-label="${esc(l.name)}">
-        <i class="lbl-dot"></i><span>${esc(l.name)}</span>${on ? '<svg class="ic lp-check" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>' : ''}</button>`;
+      return `<div class="lp-row ${i === lpActive ? 'active' : ''}">
+        <button type="button" role="option" aria-selected="${on}" class="lp-item c-${esc(l.color)}" data-label="${esc(l.name)}">
+          <i class="lbl-dot"></i><span>${esc(l.name)}</span>${on ? '<svg class="ic lp-check" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>' : ''}</button>
+        <button type="button" class="lp-edit" data-edit="${esc(l.name)}" aria-label="Edit label ${esc(l.name)}" title="Rename, recolour or delete">${ICON_EDIT}</button>
+      </div>`;
     }).join('')
     : `<p class="lp-empty">No labels match “${esc(q)}”.</p>`;
   labelPop.querySelector('[data-lp="new"]').textContent = q && !items.some((l) => l.name.toLowerCase() === q.toLowerCase())
@@ -955,6 +964,7 @@ function showListView() {
 }
 function openLabelPop(anchor) {
   lpAnchor = anchor;
+  lpEditing = null;
   lpSearch.value = '';
   lpActive = 0;
   labelPop.hidden = false;
@@ -969,14 +979,38 @@ function setSwatch(c) {
   lpColor = c;
   labelPop.querySelectorAll('.lp-sw').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.color === c)));
 }
-function showCreateView() {
+function showCreateView(editName = null) {
+  lpEditing = editName;
   lpListView.hidden = true;
   lpCreate.hidden = false;
-  lpName.value = lpSearch.value.trim();
-  const used = new Set((state.labels || []).map((l) => l.color));
-  setSwatch(LABEL_COLORS.find((c) => !used.has(c)) || LABEL_COLORS[(state.labels || []).length % LABEL_COLORS.length]);
+  lpTitle.textContent = editName ? 'Edit label' : 'New label';
+  lpSubmit.textContent = editName ? 'Save' : 'Create label';
+  lpDelete.hidden = !editName;
+  if (editName) {
+    const l = (state.labels || []).find((x) => x.name === editName);
+    lpName.value = editName;
+    setSwatch(l?.color || 'gray');
+  } else {
+    lpName.value = lpSearch.value.trim();
+    const used = new Set((state.labels || []).map((l) => l.color));
+    setSwatch(LABEL_COLORS.find((c) => !used.has(c)) || LABEL_COLORS[(state.labels || []).length % LABEL_COLORS.length]);
+  }
   placeLabelPop();
   lpName.focus();
+  if (editName) lpName.select();
+}
+async function deleteLabel(name) {
+  const used = state.threads.filter((t) => t.labels.some((x) => x.toLowerCase() === name.toLowerCase())).length;
+  const msg = `Delete the label “${name}”?\n\nIt will be removed from every comment that uses it, on all canvases${used ? ` (${used} on this canvas)` : ''}. This cannot be undone.`;
+  if (!confirm(msg)) return;
+  try {
+    const { labels } = await call(`/api/labels?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
+    state.labels = labels;
+    lpEditing = null;
+    await loadThreads();
+    toast(`Label “${name}” deleted`);
+    showListView();
+  } catch (err) { toast(err.message, true); }
 }
 async function toggleLabel(name) {
   const t = lpThread();
@@ -991,9 +1025,12 @@ labelPop.addEventListener('click', (e) => {
   const item = e.target.closest('[data-label]');
   const act = e.target.closest('[data-lp]')?.dataset.lp;
   const sw = e.target.closest('[data-color]');
+  const edit = e.target.closest('[data-edit]')?.dataset.edit;
   if (item) toggleLabel(item.dataset.label);
+  if (edit) showCreateView(edit);
+  if (act === 'delete' && lpEditing) deleteLabel(lpEditing);
   if (act === 'new') showCreateView();
-  if (act === 'back') showListView();
+  if (act === 'back') { lpEditing = null; showListView(); }
   if (sw) setSwatch(sw.dataset.color);
 });
 lpSearch.addEventListener('input', () => { lpActive = 0; renderLabelPop(); });
@@ -1011,6 +1048,20 @@ lpCreate.addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = lpName.value.trim();
   if (!name) return;
+  if (lpEditing) {
+    const old = lpEditing;
+    const merging = name.toLowerCase() !== old.toLowerCase() && (state.labels || []).some((l) => l.name.toLowerCase() === name.toLowerCase());
+    if (merging && !confirm(`“${name}” already exists. Merge “${old}” into it on every comment?`)) return;
+    try {
+      const { labels } = await call('/api/labels', { method: 'PATCH', body: { name: old, new_name: name, color: lpColor } });
+      state.labels = labels;
+      lpEditing = null;
+      if (name !== old) await loadThreads(); else renderAll();
+      toast(name !== old ? `Renamed to “${name}”` : 'Label updated');
+      showListView();
+    } catch (err) { toast(err.message, true); }
+    return;
+  }
   try {
     const { labels } = await call('/api/labels', { method: 'POST', body: { name, color: lpColor } });
     state.labels = labels;

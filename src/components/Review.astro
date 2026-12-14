@@ -438,7 +438,16 @@ const STATUSES = [
   .lp-item { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: var(--text); text-align: left; padding: 6px 8px; border-radius: 6px; font-size: 13.5px; cursor: pointer; min-width: 0; }
   .lp-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   .lp-item .lbl-dot { width: 14px; height: 14px; }
-  .lp-item:hover, .lp-item.active { background: var(--surface-2); }
+  .lp-row { display: flex; align-items: center; border-radius: 6px; min-width: 0; }
+  .lp-row .lp-item { flex: 1; background: transparent; }
+  .lp-row:hover, .lp-row.active { background: var(--surface-2); }
+  .lp-edit { border: 0; background: none; color: var(--muted); padding: 6px; border-radius: 6px; cursor: pointer; display: grid; place-items: center; opacity: 0; }
+  .lp-row:hover .lp-edit, .lp-row.active .lp-edit, .lp-edit:focus-visible { opacity: 1; }
+  .lp-edit:hover { color: var(--text); background: var(--border-soft); }
+  @media (hover: none) { .lp-edit { opacity: 1; } }
+  .lp-delete { border: 0; background: none; color: var(--red); font-size: 13px; padding: 4px; cursor: pointer; justify-self: center; }
+  .lp-delete:hover { text-decoration: underline; }
+  .lp-delete[hidden] { display: none; }
   .lp-check { color: var(--accent); }
   .lp-empty { color: var(--muted); font-size: 13px; padding: 8px; margin: 0; }
   .lp-create-btn { border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 8px; padding: 9px; font-size: 13.5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
