@@ -16,5 +16,5 @@ export const DELETE = handler(async ({ params, request, locals }) => {
     await env.DB.prepare('DELETE FROM threads WHERE id = ?').bind(thread.id).run();
     return json({ thread: null });
   }
-  return json({ thread: await getThread(env.DB, thread.id) });
+  return json({ thread: await getThread(env.DB, thread.id, { userId: locals.user.id }) });
 });

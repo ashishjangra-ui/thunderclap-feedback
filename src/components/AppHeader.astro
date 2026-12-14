@@ -1,10 +1,12 @@
 ---
+import ThemeSwitch from './ThemeSwitch.astro';
 const user = Astro.locals.user;
 ---
 <header class="app-header">
   <a class="brand" href="/app"><img src="/logo.svg" alt="Thunderclap" width="205" height="21" /><span class="tag">Feedback</span></a>
   {user && (
     <div class="who">
+      <ThemeSwitch />
       <span class="avatar mono" title={user.email}>{user.name.split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase()}</span>
       <span class="who-name">{user.name}</span>
       <button class="btn btn-ghost btn-sm" id="logout-btn" type="button">Log out</button>

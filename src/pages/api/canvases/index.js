@@ -8,7 +8,7 @@ export const GET = handler(async ({ locals }) => {
   const { results } = await env.DB.prepare(
     `SELECT c.id, c.name, c.url, c.share_token, c.share_enabled, c.archived, c.created_at, c.updated_at,
             u.name AS created_by_name,
-            (SELECT COUNT(*) FROM threads t WHERE t.canvas_id = c.id AND t.status = 'open') AS open_count,
+            (SELECT COUNT(*) FROM threads t WHERE t.canvas_id = c.id AND t.status <> 'resolved') AS open_count,
             (SELECT COUNT(*) FROM threads t WHERE t.canvas_id = c.id AND t.status = 'resolved') AS resolved_count,
             (SELECT MAX(t.updated_at) FROM threads t WHERE t.canvas_id = c.id) AS last_activity
      FROM canvases c LEFT JOIN users u ON u.id = c.created_by

@@ -23,7 +23,30 @@ const fullTitle = title === 'Thunderclap Feedback' ? title : `${title} · Thunde
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     {noindex && <meta name="robots" content="noindex, nofollow" />}
-    <meta name="theme-color" content="#0f1518" />
+    <meta name="theme-color" content="#ffffff" />
+    <script is:inline>
+      // Apply the saved theme before first paint (light by default), and wire every [data-theme-toggle].
+      (function () {
+        var root = document.documentElement;
+        function apply(t) {
+          root.dataset.theme = t;
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.content = t === 'dark' ? '#0f1518' : '#ffffff';
+        }
+        var saved = null;
+        try { saved = localStorage.getItem('tc_theme'); } catch (e) {}
+        apply(saved === 'dark' ? 'dark' : 'light');
+        document.addEventListener('click', function (e) {
+          var b = e.target.closest && e.target.closest('[data-theme-toggle]');
+          if (!b) return;
+          var next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+          apply(next);
+          try { localStorage.setItem('tc_theme', next); } catch (e) {}
+          b.setAttribute('aria-pressed', String(next === 'dark'));
+          window.dispatchEvent(new CustomEvent('tc:theme', { detail: next }));
+        });
+      })();
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

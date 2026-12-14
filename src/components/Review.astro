@@ -1,6 +1,6 @@
 ---
 /**
- * The review workspace: site canvas (proxied iframe) + comment sidebar.
+ * The review workspace: comment sidebar (left) + site canvas (proxied iframe).
  * Used by the team view (/app/c/:id) and the client share view (/s/:token).
  */
 interface Props {
@@ -9,11 +9,13 @@ interface Props {
   shareToken?: string;
 }
 import { origins } from '../lib/origins.js';
+import ThemeSwitch from './ThemeSwitch.astro';
 
 const { canvas, role, shareToken } = Astro.props;
 const user = Astro.locals.user;
 const site = new URL(canvas.url);
 const o = origins(Astro.url);
+const isTeam = role === 'team';
 // Isolated proxy origin: the site keeps its own origin. Otherwise: strict opaque sandbox.
 const sandbox = o.isolated
   ? 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals'
@@ -29,16 +31,26 @@ const config = {
   startPath: site.pathname + site.search,
   role,
   shareToken: role === 'guest' ? shareToken : null,
-  shareUrl: role === 'team' ? new URL(`/s/${canvas.share_token}`, Astro.url).href : null,
+  shareUrl: isTeam ? new URL(`/s/${canvas.share_token}`, Astro.url).href : null,
   shareEnabled: !!canvas.share_enabled,
   archived: !!canvas.archived,
-  user: user ? { name: user.name } : null,
+  user: user ? { id: user.id, name: user.name } : null,
 };
+const STATUSES = [
+  ['open', 'Active'],
+  ['in_progress', 'In Progress'],
+  ['in_review', 'In Review'],
+  ['resolved', 'Resolved'],
+];
 ---
 <div class="review" data-role={role}>
   <header class="rv-top">
     <div class="rv-left">
-      {role === 'team'
+      <button class="btn btn-ghost btn-sm sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Show comments">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span id="count-badge">0</span>
+      </button>
+      {isTeam
         ? <a class="btn btn-ghost btn-sm back" href="/app" aria-label="Back to canvases">←</a>
         : <img class="rv-logo" src="/logo.svg" alt="Thunderclap" width="205" height="21" />}
       <div class="rv-title">
@@ -62,12 +74,158 @@ const config = {
     <div class="rv-right">
       <button class="btn btn-ghost btn-sm" id="reload-btn" type="button" title="Reload page">↻</button>
       <a class="btn btn-ghost btn-sm hide-sm" id="open-btn" href={canvas.url} target="_blank" rel="noopener">Open site ↗</a>
-      {role === 'team' && <button class="btn btn-primary btn-sm" id="share-btn" type="button">Share</button>}
-      <button class="btn btn-outline btn-sm sidebar-toggle" id="sidebar-toggle" type="button">Comments <span id="count-badge">0</span></button>
+      <ThemeSwitch />
+      {isTeam && <button class="btn btn-primary btn-sm" id="share-btn" type="button">Share</button>}
     </div>
   </header>
 
   <div class="rv-body">
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-top">
+        <div class="sb-title">
+          <strong>Comments</strong><span class="pill mono" id="total-count">0</span>
+          <span class="grow"></span>
+          <button class="btn btn-ghost btn-sm sb-close" id="sidebar-close" type="button" aria-label="Hide comments">✕</button>
+        </div>
+
+        <label class="search">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="search" type="search" placeholder="Search comments…" autocomplete="off" />
+        </label>
+
+        <div class="sb-label-row">
+          <span class="sb-label">Status</span>
+          <button class="link-btn" id="status-all" type="button">Select all</button>
+        </div>
+        <div class="status-grid" id="status-grid">
+          {STATUSES.map(([k, label]) => (
+            <button class="st-chip" data-status={k} type="button" aria-pressed="false">
+              <i class={`st-dot s-${k}`}></i><span class="st-name">{label}</span><span class="st-count mono" data-count={k}>0</span>
+            </button>
+          ))}
+        </div>
+
+        <div class="sb-tools">
+          <div class="menu-wrap">
+            <button class="tool-btn" id="sort-btn" type="button" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>
+              <span id="sort-label">Newest first</span>
+            </button>
+            <div class="menu" id="sort-menu" hidden>
+              <button type="button" data-sort="newest">Newest first</button>
+              <button type="button" data-sort="oldest">Oldest first</button>
+              <button type="button" data-sort="page">By page</button>
+              <button type="button" data-sort="number">By number</button>
+            </div>
+          </div>
+          <div class="menu-wrap">
+            <button class="tool-btn" id="filter-btn" type="button" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>
+              Filter<span class="pill mono" id="filter-count" hidden>0</span>
+            </button>
+          </div>
+          <span class="grow"></span>
+          {isTeam && (
+            <button class="tool-btn icon" id="select-btn" type="button" title="Select comments" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="6" height="6" rx="1"/><path d="m4.5 16 1.5 1.5 3-3M13 7h8M13 17h8"/></svg>
+            </button>
+          )}
+        </div>
+
+        <label class="check"><input type="checkbox" id="page-only" /> Show comments on current page only</label>
+      </div>
+
+      <div class="filter-panel" id="filter-panel" hidden>
+        <div class="fp-head"><strong>Filters</strong><button class="link-btn" id="filter-clear" type="button">Clear all</button></div>
+        <div class="fp-body">
+          {isTeam && (
+            <>
+              <div class="fp-group"><span class="sb-label">Marked as</span>
+                <div class="fp-checks">
+                  <label class="check"><input type="checkbox" data-f="unread" /> Unread</label>
+                  <label class="check"><input type="checkbox" data-f="read" /> Read</label>
+                </div>
+              </div>
+              <div class="fp-group"><span class="sb-label">Visibility</span>
+                <div class="fp-checks">
+                  <label class="check"><input type="checkbox" data-f="private" /> Private</label>
+                  <label class="check"><input type="checkbox" data-f="public" /> Public</label>
+                </div>
+              </div>
+            </>
+          )}
+          <div class="fp-group"><span class="sb-label">From</span>
+            <div class="fp-checks">
+              <label class="check"><input type="checkbox" data-f="team" /> Team</label>
+              <label class="check"><input type="checkbox" data-f="client" /> Clients</label>
+            </div>
+          </div>
+          <label class="fp-group"><span class="sb-label">Comments by</span><select class="select" data-f="by"></select></label>
+          <label class="fp-group"><span class="sb-label">Comment mentions</span><select class="select" data-f="mention"></select></label>
+          {isTeam && <label class="fp-group"><span class="sb-label">Assignee</span><select class="select" data-f="assignee"></select></label>}
+          <div class="fp-group"><span class="sb-label">Timeframe</span>
+            <select class="select" data-f="time">
+              <option value="">Any time</option>
+              <option value="today">Today</option>
+              <option value="7d">Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+              <option value="custom">Custom range…</option>
+            </select>
+            <div class="fp-range" id="fp-range" hidden>
+              <input class="input" type="date" data-f="from" aria-label="From" />
+              <input class="input" type="date" data-f="to" aria-label="To" />
+            </div>
+          </div>
+          <label class="fp-group"><span class="sb-label">Labels</span><select class="select" data-f="label"></select></label>
+          <label class="fp-group"><span class="sb-label">Pages</span><select class="select" data-f="page"></select></label>
+          <label class="fp-group"><span class="sb-label">Device</span>
+            <select class="select" data-f="device">
+              <option value="">Any device</option>
+              <option value="desktop">Desktop</option>
+              <option value="tablet">Tablet</option>
+              <option value="mobile">Mobile</option>
+            </select>
+          </label>
+        </div>
+        <div class="fp-foot"><button class="btn btn-primary btn-sm" id="filter-done" type="button">Done</button></div>
+      </div>
+
+      {isTeam && (
+        <div class="bulk" id="bulk" hidden>
+          <div class="bulk-head">
+            <label class="check strong"><input type="checkbox" id="bulk-all" /> Select all <span class="mono muted" id="bulk-total">(0)</span></label>
+            <span class="grow"></span>
+            <span class="mono muted" id="bulk-count">0 selected</span>
+            <button class="btn btn-ghost btn-sm" id="bulk-close" type="button" aria-label="Exit selection">✕</button>
+          </div>
+          <div class="bulk-grid">
+            <select class="select" id="bulk-status" aria-label="Change status to">
+              <option value="">Change status…</option>
+              {STATUSES.map(([k, label]) => <option value={k}>{label}</option>)}
+            </select>
+            <select class="select" id="bulk-assign" aria-label="Assign to"></select>
+            <select class="select" id="bulk-vis" aria-label="Visibility">
+              <option value="">Visibility…</option>
+              <option value="public">Public</option>
+              <option value="private">Private (team only)</option>
+            </select>
+            <select class="select" id="bulk-read" aria-label="Read state">
+              <option value="">Read state…</option>
+              <option value="read">Mark as read</option>
+              <option value="unread">Mark as unread</option>
+            </select>
+          </div>
+          <div class="bulk-actions">
+            <button class="btn btn-primary btn-sm" id="bulk-apply" type="button" disabled>Apply</button>
+            <button class="link-btn danger" id="bulk-delete" type="button" disabled>Delete selected</button>
+          </div>
+        </div>
+      )}
+
+      <div class="sb-list" id="thread-list"></div>
+      <div class="sb-detail" id="thread-detail" hidden></div>
+    </aside>
+
     <section class="stage" id="stage">
       <div class="frame-wrap" id="frame-wrap" data-bp="desktop">
         <iframe
@@ -83,21 +241,6 @@ const config = {
       </div>
       <div class="mode-hint" id="mode-hint">Click anywhere on the page to leave a comment · <kbd>C</kbd> toggles</div>
     </section>
-
-    <aside class="sidebar" id="sidebar">
-      <div class="sb-head">
-        <div class="sb-tabs" role="tablist">
-          <button class="sb-tab active" data-filter="open" type="button">Open <span id="open-count">0</span></button>
-          <button class="sb-tab" data-filter="resolved" type="button">Resolved <span id="resolved-count">0</span></button>
-        </div>
-        <select class="select sb-scope" id="scope" aria-label="Which pages">
-          <option value="page">This page</option>
-          <option value="all">All pages</option>
-        </select>
-      </div>
-      <div class="sb-list" id="thread-list"></div>
-      <div class="sb-detail" id="thread-detail" hidden></div>
-    </aside>
   </div>
 </div>
 
@@ -116,12 +259,12 @@ const config = {
   </form>
 </dialog>
 
-{role === 'team' && (
+{isTeam && (
   <dialog class="modal" id="share-dialog">
     <div class="modal-body">
       <span class="eyebrow">Client access</span>
       <h2>Share this canvas</h2>
-      <p class="muted">Anyone with this link can view the site and leave comments with just their name. No account needed.</p>
+      <p class="muted">Anyone with this link can view the site and leave comments with just their name. No account needed. Private comments stay hidden from them.</p>
       <div class="share-row">
         <input class="input mono" id="share-url" readonly />
         <button class="btn btn-primary" id="copy-share" type="button">Copy</button>
@@ -146,6 +289,7 @@ const config = {
   html, body { height: 100%; }
   body.review-page { overflow: hidden; }
   .review { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
+  .grow { flex: 1; }
 
   .rv-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border-soft); background: var(--bg); min-width: 0; }
   .rv-left, .rv-right, .rv-center { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -161,59 +305,139 @@ const config = {
   .seg-btn { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 500; cursor: pointer; }
   .seg-btn.icon { padding: 6px 9px; }
   .seg-btn:hover { color: var(--text); }
-  .seg-btn.active { background: var(--surface-2); color: var(--text); }
+  .seg-btn.active { background: var(--bg); color: var(--text); box-shadow: var(--shadow-sm); }
   .seg-btn[data-mode="comment"].active { background: var(--green); color: var(--green-ink); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
-  .rv-body { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
-  .stage { position: relative; background: var(--bg-deep); background-image: radial-gradient(var(--border-soft) 1px, transparent 1px); background-size: 20px 20px; overflow: auto; display: flex; justify-content: center; min-height: 0; }
+  /* sidebar on the left, canvas on the right */
+  .rv-body { display: grid; grid-template-columns: 340px 1fr; min-height: 0; }
+  .stage { position: relative; background: var(--bg-deep); background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; overflow: auto; display: flex; justify-content: center; min-height: 0; }
   .frame-wrap { position: relative; width: 100%; height: 100%; background: #fff; transition: width .25s ease; }
   .frame-wrap[data-bp="tablet"] { width: 768px; height: calc(100% - 40px); margin: 20px 0; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); flex: none; }
   .frame-wrap[data-bp="mobile"] { width: 390px; height: min(calc(100% - 40px), 844px); margin: 20px 0; border-radius: 24px; overflow: hidden; box-shadow: var(--shadow); flex: none; }
-  .frame-wrap.commenting { box-shadow: inset 0 0 0 2px var(--green); }
-  .frame-wrap.commenting[data-bp="tablet"], .frame-wrap.commenting[data-bp="mobile"] { box-shadow: 0 0 0 2px var(--green), var(--shadow); }
+  .frame-wrap.commenting { box-shadow: inset 0 0 0 2px var(--green-sea); }
+  .frame-wrap.commenting[data-bp="tablet"], .frame-wrap.commenting[data-bp="mobile"] { box-shadow: 0 0 0 2px var(--green-sea), var(--shadow); }
   #site-frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
   .frame-loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--bg); color: var(--muted); font-size: 13px; }
   .frame-loading.slow::after { content: 'This is taking a while — the site may be slow or blocking automated requests.'; max-width: 340px; text-align: center; color: var(--muted-2); font-size: 13px; }
-  .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--surface-2); border-top-color: var(--green); animation: spin .8s linear infinite; }
+  .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--surface-2); border-top-color: var(--green-sea); animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .mode-hint { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--border); color: var(--muted); font-size: 13px; padding: 8px 14px; border-radius: 999px; pointer-events: none; box-shadow: var(--shadow); white-space: nowrap; transition: opacity .3s; }
+  .mode-hint { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: var(--bg); border: 1px solid var(--border); color: var(--muted); font-size: 13px; padding: 8px 14px; border-radius: 999px; pointer-events: none; box-shadow: var(--shadow); white-space: nowrap; transition: opacity .3s; }
   .mode-hint.fade { opacity: 0; }
   kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; color: var(--text); }
 
-  .sidebar { border-left: 1px solid var(--border-soft); background: var(--bg); display: grid; grid-template-rows: auto 1fr; min-height: 0; position: relative; }
-  .sb-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border-soft); }
-  .sb-tabs { display: inline-flex; gap: 2px; }
-  .sb-tab { border: 0; background: transparent; color: var(--muted); padding: 7px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; }
-  .sb-tab span { font-family: var(--mono); font-size: 11px; background: var(--surface-2); padding: 2px 6px; border-radius: 999px; margin-left: 4px; }
-  .sb-tab.active { color: var(--text); background: var(--surface); }
-  .sb-tab.active span { background: var(--green); color: var(--green-ink); }
-  .sb-scope { width: auto; padding: 6px 10px; font-size: 13px; border-radius: 8px; }
-  .sb-list { overflow-y: auto; padding: 8px; display: grid; gap: 6px; align-content: start; }
+  .sidebar { border-right: 1px solid var(--border-soft); background: var(--bg); display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
+  .sidebar > .sb-list { flex: 1; }
+  .sb-top { display: grid; gap: 10px; padding: 12px 12px 10px; border-bottom: 1px solid var(--border-soft); }
+  .sb-title { display: flex; align-items: center; gap: 8px; }
+  .sb-title strong { font-size: 15px; font-weight: 600; }
+  .pill { font-size: 11px; background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 2px 7px; }
+  .sb-close { display: none; }
+  .search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 10px; color: var(--muted-2); background: var(--bg); }
+  .search:focus-within { border-color: var(--green-sea); }
+  .search input { border: 0; outline: 0; background: transparent; padding: 9px 0; width: 100%; font-size: 14px; color: var(--text); }
+  .sb-label-row { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; }
+  .sb-label { font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .link-btn { border: 0; background: none; padding: 0; font: 600 12px/1 var(--font); color: var(--accent); cursor: pointer; letter-spacing: .02em; }
+  .link-btn:hover { text-decoration: underline; }
+  .link-btn.danger { color: var(--red); }
+  .link-btn[disabled] { opacity: .4; cursor: default; text-decoration: none; }
+
+  .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .st-chip { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text-2); font-size: 13px; cursor: pointer; text-align: left; }
+  .st-chip:hover { border-color: var(--muted-2); }
+  .st-chip[aria-pressed="true"] { background: var(--surface); border-color: var(--text); color: var(--text); font-weight: 600; }
+  .st-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .st-count { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .st-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .s-open { background: var(--green-sea); }
+  .s-in_progress { background: var(--orange); }
+  .s-in_review { background: var(--purple); }
+  .s-resolved { background: var(--muted-2); }
+
+  .sb-tools { display: flex; align-items: center; gap: 4px; }
+  .tool-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; background: transparent; color: var(--text-2); padding: 6px 8px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .tool-btn:hover, .tool-btn[aria-expanded="true"] { background: var(--surface); }
+  .tool-btn[aria-pressed="true"] { background: var(--green); color: var(--green-ink); }
+  .tool-btn .pill { background: var(--green); color: var(--green-ink); }
+  .menu-wrap { position: relative; }
+  .menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 170px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 4px; display: grid; }
+  .menu button { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; color: var(--text); display: flex; justify-content: space-between; gap: 12px; }
+  .menu button:hover { background: var(--surface); }
+  .menu button.on::after { content: '✓'; color: var(--accent); font-weight: 700; }
+  .check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; user-select: none; }
+  .check.strong { font-weight: 600; color: var(--text); }
+  .check input { width: 15px; height: 15px; accent-color: var(--green-sea); margin: 0; }
+
+  .filter-panel { position: absolute; top: 8px; left: calc(100% + 8px); z-index: 35; width: 300px; max-height: calc(100% - 16px); display: grid; grid-template-rows: auto 1fr auto; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+  .fp-head, .fp-foot { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; }
+  .fp-head { border-bottom: 1px solid var(--border-soft); }
+  .fp-foot { border-top: 1px solid var(--border-soft); justify-content: flex-end; }
+  .fp-body { overflow-y: auto; padding: 12px 14px; display: grid; gap: 14px; }
+  .fp-group { display: grid; gap: 8px; }
+  .fp-checks { display: flex; gap: 18px; }
+  .fp-range { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .filter-panel .select, .filter-panel .input, .bulk .select { padding: 8px 10px; font-size: 13px; }
+
+  .bulk { display: grid; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border-soft); background: var(--surface); }
+  .bulk-head { display: flex; align-items: center; gap: 8px; }
+  .bulk-head .btn { padding: 4px 8px; }
+  .bulk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .bulk-actions { display: flex; align-items: center; justify-content: space-between; }
+  .muted { color: var(--muted); }
+
+  .sb-list { overflow-y: auto; padding: 6px 8px 16px; display: grid; gap: 4px; align-content: start; min-height: 0; }
   .sb-empty { padding: 32px 16px; text-align: center; color: var(--muted-2); font-size: 14px; display: grid; gap: 8px; }
   .sb-empty strong { color: var(--text); font-weight: 500; font-size: 15px; }
+  .grp { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; padding: 10px 6px 4px; font: 600 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); cursor: pointer; text-align: left; }
+  .grp .caret { transition: transform .15s; font-size: 9px; }
+  .grp.collapsed .caret { transform: rotate(-90deg); }
+  .grp .n { color: var(--muted-2); font-weight: 500; }
 
-  .th-item { display: grid; grid-template-columns: auto 1fr; gap: 10px; padding: 12px; border-radius: 10px; border: 1px solid transparent; background: transparent; cursor: pointer; text-align: left; width: 100%; }
-  .th-item:hover { background: var(--surface); }
-  .th-item.active { background: var(--surface); border-color: var(--green); }
-  .th-num { width: 26px; height: 26px; border-radius: 50% 50% 50% 3px; background: var(--green); color: var(--green-ink); font: 700 11px/26px var(--mono); text-align: center; }
-  .th-item.resolved .th-num { background: var(--muted-2); color: var(--bg); }
-  .th-main { min-width: 0; display: grid; gap: 4px; }
-  .th-meta { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted-2); flex-wrap: wrap; }
-  .th-meta b { color: var(--text); font-weight: 600; font-size: 13px; }
-  .th-body { font-size: 14px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
-  .th-sub { display: flex; gap: 8px; font-size: 12px; color: var(--muted-2); }
-  .th-sub .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .guest-tag { font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--yellow); border: 1px solid rgba(246,194,74,.4); border-radius: 999px; padding: 3px 6px; }
+  .th-item { display: grid; grid-template-columns: auto auto 1fr; gap: 10px; padding: 10px; border-radius: 10px; border: 1px solid var(--border-soft); background: var(--bg); cursor: pointer; text-align: left; width: 100%; position: relative; }
+  .th-item:hover { border-color: var(--border); background: var(--bg-2); }
+  .th-item.active { border-color: var(--text); }
+  .th-item.selected { background: var(--accent-soft); border-color: var(--green-sea); }
+  .th-check { display: none; align-self: start; margin-top: 5px; width: 15px; height: 15px; accent-color: var(--green-sea); }
+  .selecting .th-check { display: block; }
+  .th-num { width: 28px; height: 28px; border-radius: 50% 50% 50% 3px; background: var(--green); color: var(--green-ink); font: 700 11px/28px var(--mono); text-align: center; position: relative; }
+  .th-num.n-in_progress { background: #f6c08a; color: #4a2800; }
+  .th-num.n-in_review { background: #d7c1f3; color: #34155c; }
+  .th-num.n-resolved { background: var(--surface-2); color: var(--muted); }
+  .th-item.unread .th-num::after { content: ''; position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--red); border: 2px solid var(--bg); }
+  .th-main { min-width: 0; display: grid; gap: 3px; }
+  .th-meta { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted-2); min-width: 0; }
+  .th-meta b { color: var(--text); font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .th-meta .end { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; flex: none; }
+  .th-body { font-size: 13.5px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+  .th-item.unread .th-body { color: var(--text); font-weight: 500; }
+  .th-sub { display: flex; gap: 8px; font-size: 12px; color: var(--muted-2); flex-wrap: wrap; align-items: center; }
+  .th-sub .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+  .st-tag { display: inline-flex; align-items: center; gap: 5px; }
+  .lbl { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; color: var(--text-2); }
+  .ic-private { display: inline-grid; place-items: center; width: 20px; height: 18px; border-radius: 5px; background: rgba(217,154,18,.16); color: var(--yellow); }
+  .ic-private svg { width: 12px; height: 12px; }
+  .assignee { width: 20px; height: 20px; border-radius: 50%; background: var(--text); color: var(--bg); font: 600 9px/20px var(--mono); text-align: center; }
+  .guest-tag { font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--yellow); border: 1px solid currentColor; border-radius: 999px; padding: 3px 6px; flex: none; }
 
-  .sb-detail { position: absolute; inset: 0; background: var(--bg); display: grid; grid-template-rows: auto 1fr auto; min-height: 0; z-index: 2; }
+  .sb-detail { position: absolute; inset: 0; background: var(--bg); display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; z-index: 20; }
   .dt-head { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border-soft); }
   .dt-head .grow { flex: 1; min-width: 0; display: grid; }
   .dt-head .grow strong { font-size: 14px; white-space: nowrap; }
   .dt-head .grow span { font-size: 12px; color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dt-props { display: grid; grid-template-columns: 92px 1fr; gap: 8px 10px; align-items: center; padding: 12px; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
+  .dt-props > span { color: var(--muted); font-size: 12px; }
+  .dt-props .select { padding: 6px 9px; font-size: 13px; }
+  .dt-labels { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .dt-labels .lbl { display: inline-flex; gap: 4px; align-items: center; }
+  .dt-labels .lbl button { border: 0; background: none; padding: 0; color: var(--muted-2); cursor: pointer; font-size: 12px; line-height: 1; }
+  .dt-labels input { border: 1px dashed var(--border); border-radius: 999px; background: transparent; padding: 2px 8px; font-size: 12px; width: 92px; outline: none; color: var(--text); }
+  .vis-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; justify-self: start; }
+  .vis-toggle button { border: 0; background: none; padding: 4px 10px; border-radius: 6px; font-size: 12px; cursor: pointer; color: var(--muted); }
+  .vis-toggle button.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
   .dt-comments { overflow-y: auto; padding: 16px; display: grid; gap: 18px; align-content: start; }
   .cm { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
-  .cm-av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--green); font: 500 11px var(--mono); }
+  .cm-av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text); font: 500 11px var(--mono); }
   .cm.guest .cm-av { color: var(--yellow); }
   .cm-head { display: flex; gap: 8px; align-items: center; font-size: 13px; flex-wrap: wrap; }
   .cm-head b { font-weight: 600; }
@@ -222,6 +446,7 @@ const config = {
   .cm:hover .cm-del { opacity: 1; }
   .cm-del:hover { color: var(--red); }
   .cm-body { font-size: 14px; color: var(--text-2); white-space: pre-wrap; word-break: break-word; margin-top: 4px; }
+  .cm-body .mention { color: var(--accent); font-weight: 600; }
   .dt-reply { border-top: 1px solid var(--border-soft); padding: 12px; display: grid; gap: 8px; }
   .dt-reply .textarea { min-height: 64px; font-size: 14px; }
   .dt-reply-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -230,22 +455,23 @@ const config = {
   .share-row { display: flex; gap: 8px; }
   .share-row .input { font-size: 13px; }
   .switch-row { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
-  .switch-row input { width: 18px; height: 18px; accent-color: var(--green); }
+  .switch-row input { width: 18px; height: 18px; accent-color: var(--green-sea); }
 
   .sidebar-toggle { display: none; }
   #count-badge { font-family: var(--mono); font-size: 11px; background: var(--green); color: var(--green-ink); border-radius: 999px; padding: 1px 6px; }
 
   @media (max-width: 1100px) {
     .hide-sm { display: none; }
-    .rv-body { grid-template-columns: 1fr 320px; }
+    .rv-body { grid-template-columns: 310px 1fr; }
   }
   @media (max-width: 860px) {
     .rv-top { flex-wrap: wrap; }
     .rv-center { order: 3; width: 100%; justify-content: center; }
     .rv-body { grid-template-columns: 1fr; }
-    .sidebar { position: fixed; top: 0; right: 0; bottom: 0; width: min(380px, 100%); z-index: 40; transform: translateX(100%); transition: transform .25s ease; box-shadow: var(--shadow); }
+    .sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: min(380px, 100%); z-index: 40; transform: translateX(-100%); transition: transform .25s ease; box-shadow: var(--shadow); }
     .sidebar.open { transform: none; }
-    .sidebar-toggle { display: inline-flex; }
+    .sidebar-toggle, .sb-close { display: inline-flex; }
+    .filter-panel { left: 8px; right: 8px; width: auto; }
     .seg-btn[data-bp="tablet"] { display: none; }
     .rv-logo { display: none; }
   }

@@ -20,11 +20,18 @@ export async function threadAccess(db, threadId, ctx) {
   const thread = await db.prepare('SELECT * FROM threads WHERE id = ?').bind(threadId).first();
   if (!thread) throw new HttpError(404, 'Thread not found');
   const access = await canvasAccess(db, thread.canvas_id, ctx);
+  // Private threads are team-only: to a client they simply don't exist.
+  if (access.role === 'guest' && thread.visibility === 'private') throw new HttpError(404, 'Thread not found');
   return { ...access, thread };
 }
 
 export function requireTeam(role) {
   if (role !== 'team') throw new HttpError(403, 'Only the team can do that');
+}
+
+/** Options for listThreads/getThread from the caller's role. */
+export function viewer(role, user) {
+  return { userId: role === 'team' ? user.id : null, guest: role !== 'team' };
 }
 
 export function requireUser(user) {

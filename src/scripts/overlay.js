@@ -49,6 +49,8 @@
     '.pin{position:fixed;width:30px;height:30px;margin:-30px 0 0 0;border-radius:50% 50% 50% 3px;border:2px solid #0f1518;background:#abe5b1;color:#0c3c30;font:700 12px/26px "DM Mono",ui-monospace,monospace;text-align:center;cursor:pointer;pointer-events:auto;box-shadow:0 6px 18px rgba(0,0,0,.35);transition:transform .12s ease;padding:0}' +
     '.pin:hover{transform:scale(1.12)}' +
     '.pin.resolved{background:#86969d;color:#0f1518}' +
+    '.pin.s-in_progress{background:#f6c08a;color:#4a2800}' +
+    '.pin.s-in_review{background:#d7c1f3;color:#34155c}' +
     '.pin.active{background:#fafafa;color:#0f1518;outline:3px solid #abe5b1;outline-offset:2px}' +
     '.pin.lost{opacity:.65;border-style:dashed}' +
     '.pin.draft{background:#f6c24a;color:#0f1518;animation:pop .18s ease}' +
@@ -180,7 +182,7 @@
       var pos = position(p);
       b.style.left = pos.x + 'px';
       b.style.top = pos.y + 'px';
-      b.className = 'pin' + (p.status === 'resolved' ? ' resolved' : '') + (p.id === activeId ? ' active' : '') + (pos.found ? '' : ' lost');
+      b.className = 'pin' + (p.status === 'resolved' ? ' resolved' : ' s-' + p.status) + (p.id === activeId ? ' active' : '') + (pos.found ? '' : ' lost');
       sig += '|' + (pos.x | 0) + ',' + (pos.y | 0);
     });
     if (draft) {

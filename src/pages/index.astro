@@ -1,11 +1,13 @@
 ---
 import Base from '../layouts/Base.astro';
+import ThemeSwitch from '../components/ThemeSwitch.astro';
 const user = Astro.locals.user;
 ---
 <Base>
   <header class="app-header landing-nav">
     <a class="brand" href="/"><img src="/logo.svg" alt="Thunderclap" width="205" height="21" /><span class="tag">Feedback</span></a>
     <nav class="nav-links">
+      <ThemeSwitch />
       {user
         ? <a class="btn btn-primary btn-sm" href="/app">Open dashboard</a>
         : <><a class="btn btn-ghost btn-sm" href="/login">Log in</a><a class="btn btn-primary btn-sm" href="/signup">Get started</a></>}
@@ -76,7 +78,7 @@ const user = Astro.locals.user;
   }
   .hero-inner { position: relative; display: grid; gap: 24px; justify-items: center; text-align: center; }
   .hero h1 { font-size: clamp(40px, 6.4vw, 84px); max-width: 15ch; }
-  .accent { color: var(--green); }
+  .accent { color: var(--accent); }
   .lead { font-size: clamp(17px, 1.6vw, 20px); color: var(--muted); max-width: 60ch; }
   .hero-cta { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 
@@ -94,14 +96,14 @@ const user = Astro.locals.user;
   .mpin { position: absolute; width: 30px; height: 30px; border-radius: 50% 50% 50% 3px; border: 2px solid var(--bg); background: var(--green); color: var(--green-ink); font: 700 12px/26px var(--mono); text-align: center; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
   .mpin.resolved { background: var(--muted-2); color: var(--bg); }
   .mock-note { position: absolute; left: calc(22% + 40px); top: 18%; width: 240px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px; font-size: 14px; box-shadow: var(--shadow); }
-  .mock-note b { font-size: 12px; color: var(--green); font-family: var(--mono); font-weight: 500; }
+  .mock-note b { font-size: 12px; color: var(--accent); font-family: var(--mono); font-weight: 500; }
 
   .steps { padding: 96px 0 48px; display: grid; gap: 16px; }
   .steps h2 { font-size: clamp(32px, 4vw, 52px); margin-bottom: 16px; }
   .step-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
   .step { padding: 28px; display: grid; gap: 12px; align-content: start; }
   .step h3 { font-size: 24px; }
-  .num { color: var(--green); font-size: 13px; }
+  .num { color: var(--accent); font-size: 13px; }
 
   .features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; padding: 24px 0 96px; }
   .feat { display: grid; gap: 10px; align-content: start; padding-top: 20px; border-top: 1px solid var(--border); }

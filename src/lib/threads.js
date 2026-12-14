@@ -1,12 +1,32 @@
-const COMMENT_COLS = 'c.id, c.thread_id, c.author_name, c.is_guest, c.body, c.created_at, c.user_id';
+import { HttpError, str } from './util.js';
 
-/** All threads of a canvas with their comments, in two queries. */
-export async function listThreads(db, canvasId) {
+const COMMENT_COLS = 'c.id, c.thread_id, c.author_name, c.is_guest, c.body, c.created_at, c.user_id';
+// read_at is per signed-in user (0 when there is none, i.e. guests).
+const THREAD_COLS = `t.*, u.name AS assignee_name, COALESCE(r.read_at, 0) AS read_at`;
+const THREAD_FROM = `threads t
+  LEFT JOIN users u ON u.id = t.assignee_id
+  LEFT JOIN thread_reads r ON r.thread_id = t.id AND r.user_id = ?`;
+
+export const STATUSES = ['open', 'in_progress', 'in_review', 'resolved'];
+
+function shape(t, comments) {
+  let labels = [];
+  try { labels = JSON.parse(t.labels || '[]'); } catch { /* bad data */ }
+  return { ...t, labels: Array.isArray(labels) ? labels : [], comments };
+}
+
+/**
+ * All threads of a canvas with their comments, in two queries.
+ * Guests (no userId, guest: true) only get public threads.
+ */
+export async function listThreads(db, canvasId, { userId = null, guest = false } = {}) {
+  const vis = guest ? `AND t.visibility = 'public'` : '';
   const [threads, comments] = await db.batch([
-    db.prepare('SELECT * FROM threads WHERE canvas_id = ? ORDER BY number ASC').bind(canvasId),
+    db.prepare(`SELECT ${THREAD_COLS} FROM ${THREAD_FROM} WHERE t.canvas_id = ? ${vis} ORDER BY t.number ASC`)
+      .bind(userId, canvasId),
     db.prepare(
       `SELECT ${COMMENT_COLS} FROM comments c JOIN threads t ON t.id = c.thread_id
-       WHERE t.canvas_id = ? ORDER BY c.created_at ASC`
+       WHERE t.canvas_id = ? ${vis} ORDER BY c.created_at ASC`
     ).bind(canvasId),
   ]);
   const byThread = new Map();
@@ -14,14 +34,54 @@ export async function listThreads(db, canvasId) {
     if (!byThread.has(c.thread_id)) byThread.set(c.thread_id, []);
     byThread.get(c.thread_id).push(c);
   }
-  return threads.results.map((t) => ({ ...t, comments: byThread.get(t.id) || [] }));
+  return threads.results.map((t) => shape(t, byThread.get(t.id) || []));
 }
 
-export async function getThread(db, id) {
-  const t = await db.prepare('SELECT * FROM threads WHERE id = ?').bind(id).first();
+export async function getThread(db, id, { userId = null } = {}) {
+  const t = await db.prepare(`SELECT ${THREAD_COLS} FROM ${THREAD_FROM} WHERE t.id = ?`).bind(userId, id).first();
   if (!t) return null;
   const c = await db.prepare(
     `SELECT ${COMMENT_COLS} FROM comments c WHERE c.thread_id = ? ORDER BY c.created_at ASC`
   ).bind(id).all();
-  return { ...t, comments: c.results };
+  return shape(t, c.results);
+}
+
+/** Validates the team-editable workflow fields. Returns only the keys that were sent. */
+export async function workflowFields(db, b) {
+  const out = {};
+  if (b.status !== undefined) {
+    if (!STATUSES.includes(b.status)) throw new HttpError(400, 'Invalid status');
+    out.status = b.status;
+  }
+  if (b.visibility !== undefined) {
+    if (b.visibility !== 'public' && b.visibility !== 'private') throw new HttpError(400, 'Invalid visibility');
+    out.visibility = b.visibility;
+  }
+  if (b.assignee_id !== undefined) {
+    if (b.assignee_id === null || b.assignee_id === '') out.assignee_id = null;
+    else {
+      const u = await db.prepare('SELECT id FROM users WHERE id = ?').bind(String(b.assignee_id)).first();
+      if (!u) throw new HttpError(400, 'Unknown team member');
+      out.assignee_id = u.id;
+    }
+  }
+  if (b.labels !== undefined) {
+    if (!Array.isArray(b.labels)) throw new HttpError(400, 'Labels must be a list');
+    const clean = [...new Set(b.labels.map((l) => str(l, { max: 30, name: 'Label' })).filter(Boolean))].slice(0, 10);
+    out.labels = JSON.stringify(clean);
+  }
+  return out;
+}
+
+/** SET clause + values for an UPDATE, keeping resolved_at in step with status. */
+export function updateClause(fields, t) {
+  const sets = [], vals = [];
+  for (const [k, v] of Object.entries(fields)) { sets.push(`${k} = ?`); vals.push(v); }
+  if (fields.status) {
+    sets.push(`resolved_at = CASE WHEN ? = 'resolved' THEN COALESCE(resolved_at, ?) ELSE NULL END`);
+    vals.push(fields.status, t);
+  }
+  sets.push('updated_at = ?');
+  vals.push(t);
+  return { sql: sets.join(', '), vals };
 }

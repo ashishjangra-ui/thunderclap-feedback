@@ -1,18 +1,17 @@
 import { env } from 'cloudflare:workers';
 import { handler, json, readJson, now, HttpError } from '../../../lib/util.js';
 import { threadAccess, requireTeam } from '../../../lib/access.js';
-import { getThread } from '../../../lib/threads.js';
+import { getThread, workflowFields, updateClause } from '../../../lib/threads.js';
 
-// PATCH /api/threads/:id — { status: "open" | "resolved" }  (team only)
+// PATCH /api/threads/:id — any of { status, assignee_id, visibility, labels } (team only)
 export const PATCH = handler(async ({ params, request, locals }) => {
   const { thread, role } = await threadAccess(env.DB, params.id, { user: locals.user, request });
   requireTeam(role);
-  const { status } = await readJson(request);
-  if (status !== 'open' && status !== 'resolved') throw new HttpError(400, 'Invalid status');
-  const t = now();
-  await env.DB.prepare('UPDATE threads SET status = ?, resolved_at = ?, updated_at = ? WHERE id = ?')
-    .bind(status, status === 'resolved' ? t : null, t, thread.id).run();
-  return json({ thread: await getThread(env.DB, thread.id) });
+  const fields = await workflowFields(env.DB, await readJson(request));
+  if (!Object.keys(fields).length) throw new HttpError(400, 'Nothing to update');
+  const { sql, vals } = updateClause(fields, now());
+  await env.DB.prepare(`UPDATE threads SET ${sql} WHERE id = ?`).bind(...vals, thread.id).run();
+  return json({ thread: await getThread(env.DB, thread.id, { userId: locals.user.id }) });
 });
 
 export const DELETE = handler(async ({ params, request, locals }) => {

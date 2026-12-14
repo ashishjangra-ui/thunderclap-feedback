@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { handler, json, readJson, str, randomId, now } from '../../../../lib/util.js';
-import { threadAccess } from '../../../../lib/access.js';
+import { threadAccess, viewer } from '../../../../lib/access.js';
 import { getThread } from '../../../../lib/threads.js';
 
 // POST /api/threads/:id/comments — reply to a thread (team or share-link guest).
@@ -19,6 +19,9 @@ export const POST = handler(async ({ params, request, locals }) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(randomId(), thread.id, ...author, text, t),
     env.DB.prepare('UPDATE threads SET updated_at = ? WHERE id = ?').bind(t, thread.id),
+    ...(role === 'team'
+      ? [env.DB.prepare('INSERT OR REPLACE INTO thread_reads (user_id, thread_id, read_at) VALUES (?, ?, ?)').bind(locals.user.id, thread.id, t)]
+      : []),
   ]);
-  return json({ thread: await getThread(env.DB, thread.id) }, 201);
+  return json({ thread: await getThread(env.DB, thread.id, viewer(role, locals.user)) }, 201);
 });

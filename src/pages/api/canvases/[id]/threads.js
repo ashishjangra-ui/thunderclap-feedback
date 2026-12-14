@@ -1,14 +1,14 @@
 import { env } from 'cloudflare:workers';
 import { handler, json, readJson, str, num, randomId, now, normPath, HttpError } from '../../../../lib/util.js';
-import { canvasAccess } from '../../../../lib/access.js';
+import { canvasAccess, viewer } from '../../../../lib/access.js';
 import { listThreads, getThread } from '../../../../lib/threads.js';
 
 const BREAKPOINTS = new Set(['desktop', 'tablet', 'mobile']);
 
 // GET /api/canvases/:id/threads — all threads + comments (team or share-link guest).
 export const GET = handler(async ({ params, request, locals }) => {
-  const { canvas } = await canvasAccess(env.DB, params.id, { user: locals.user, request });
-  return json({ threads: await listThreads(env.DB, canvas.id) });
+  const { canvas, role } = await canvasAccess(env.DB, params.id, { user: locals.user, request });
+  return json({ threads: await listThreads(env.DB, canvas.id, viewer(role, locals.user)) });
 });
 
 // POST /api/canvases/:id/threads — drop a new pin with its first comment.
@@ -35,22 +35,27 @@ export const POST = handler(async ({ params, request, locals }) => {
   const threadId = randomId();
   const clamp = (v) => (v === null ? null : Math.min(1, Math.max(0, v)));
   const breakpoint = BREAKPOINTS.has(b.breakpoint) ? b.breakpoint : 'desktop';
+  // Team members may post a private (team-only) comment; client comments are always public.
+  const visibility = role === 'team' && b.visibility === 'private' ? 'private' : 'public';
 
   // Number is assigned inside the INSERT so concurrent pins don't collide in practice.
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO threads (id, canvas_id, number, page_path, selector, x_pct, y_pct, doc_x, doc_y, viewport_w, breakpoint, status, created_at, updated_at)
-       VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM threads WHERE canvas_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`
+      `INSERT INTO threads (id, canvas_id, number, page_path, selector, x_pct, y_pct, doc_x, doc_y, viewport_w, breakpoint, status, visibility, created_at, updated_at)
+       VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM threads WHERE canvas_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`
     ).bind(
       threadId, canvas.id, canvas.id, normPath(a.page_path),
       str(a.selector, { max: 2000 }) || null, clamp(num(a.x_pct)), clamp(num(a.y_pct)),
-      docX, docY, Math.round(num(a.viewport_w, 0)) || null, breakpoint, t, t
+      docX, docY, Math.round(num(a.viewport_w, 0)) || null, breakpoint, visibility, t, t
     ),
     env.DB.prepare(
       `INSERT INTO comments (id, thread_id, user_id, author_name, author_email, is_guest, body, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(randomId(), threadId, author.userId, author.name, author.email, author.guest, text, t),
+    ...(author.userId
+      ? [env.DB.prepare('INSERT OR REPLACE INTO thread_reads (user_id, thread_id, read_at) VALUES (?, ?, ?)').bind(author.userId, threadId, t)]
+      : []),
   ]);
 
-  return json({ thread: await getThread(env.DB, threadId) }, 201);
+  return json({ thread: await getThread(env.DB, threadId, viewer(role, locals.user)) }, 201);
 });
