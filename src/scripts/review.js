@@ -431,7 +431,7 @@ function renderList() {
     }
     list.innerHTML = [...groups].map(([page, arr]) => {
       const closed = state.collapsed.has(page);
-      return `<button class="grp ${closed ? 'collapsed' : ''}" data-group="${esc(page)}" type="button"><span class="caret">▼</span>${esc(pageName(page))}<span class="n">${arr.length}</span></button>
+      return `<button class="grp ${closed ? 'collapsed' : ''}" data-group="${esc(page)}" type="button"><span class="caret"><svg class="ic" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>${esc(pageName(page))}<span class="n">${arr.length}</span></button>
         ${closed ? '' : arr.map((t) => itemHtml(t, false)).join('')}`;
     }).join('');
   } else {
@@ -713,7 +713,7 @@ function propsHtml(t) {
       <button type="button" data-vis="private" class="${t.visibility === 'private' ? 'on' : ''}">Private</button>
     </span>
     <span>Labels</span>
-    <span class="dt-labels">${t.labels.map((l) => `<span class="lbl">${esc(l)}<button type="button" data-unlabel="${esc(l)}" aria-label="Remove label ${esc(l)}">✕</button></span>`).join('')}
+    <span class="dt-labels">${t.labels.map((l) => `<span class="lbl">${esc(l)}<button type="button" data-unlabel="${esc(l)}" aria-label="Remove label ${esc(l)}"><svg class="ic" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></span>`).join('')}
       <input data-addlabel placeholder="+ Add label" maxlength="30" list="label-suggest" />
     </span>
   </div>`;
@@ -728,7 +728,7 @@ function renderDetail(fresh = false) {
     if (typeof clearReplyFiles === 'function' && replyFiles.length) clearReplyFiles();
     detail.innerHTML = `
       <div class="dt-head">
-        <button class="btn btn-ghost btn-sm" data-act="close" type="button" aria-label="Back">←</button>
+        <button class="btn btn-ghost btn-sm" data-act="close" type="button" aria-label="Back"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button>
         <span class="th-num n-${esc(t.status)}" data-num>${t.number}</span>
         <span class="grow"><strong>Comment #${t.number}</strong><span class="mono">${esc(t.page_path)} · ${BP_LABEL[t.breakpoint] || 'Desktop'}</span></span>
         ${isTeam ? `<button class="resolve-btn" data-act="resolve" type="button"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m7.8 12.3 2.9 2.9 5.5-5.7"/></svg></button>
@@ -790,7 +790,7 @@ function filesHtml(files) {
     ${isImage(f)
       ? `<button type="button" class="cm-img" data-view="${esc(f.id)}" aria-label="View ${esc(f.name)}"><img src="${esc(fileUrl(f))}" alt="${esc(f.name)}" loading="lazy" decoding="async" /></button>`
       : `<a class="cm-doc" href="${esc(fileUrl(f))}" target="_blank" rel="noopener"><b>PDF</b><span>${esc(f.name)}</span><small>${fmtSize(f.size)}</small></a>`}
-    ${isTeam ? `<button type="button" class="cm-file-del" data-delfile="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">✕</button>` : ''}
+    ${isTeam ? `<button type="button" class="cm-file-del" data-delfile="${esc(f.id)}" aria-label="Remove ${esc(f.name)}"><svg class="ic" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>` : ''}
   </span>`).join('')}</div>`;
 }
 
@@ -800,10 +800,10 @@ lightbox.className = 'lightbox';
 lightbox.setAttribute('aria-label', 'Image preview');
 lightbox.innerHTML = `<div class="lb-bar"><span class="lb-title"></span><span class="lb-count mono"></span>
   <a class="btn btn-ghost btn-sm lb-open" target="_blank" rel="noopener">Open original</a>
-  <button class="btn btn-ghost btn-sm" type="button" data-lb="close" aria-label="Close preview">✕</button></div>
-  <button class="lb-nav prev" type="button" data-lb="prev" aria-label="Previous image">‹</button>
+  <button class="btn btn-ghost btn-sm" type="button" data-lb="close" aria-label="Close preview"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <button class="lb-nav prev" type="button" data-lb="prev" aria-label="Previous image"><svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
   <img class="lb-img" alt="" />
-  <button class="lb-nav next" type="button" data-lb="next" aria-label="Next image">›</button>`;
+  <button class="lb-nav next" type="button" data-lb="next" aria-label="Next image"><svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>`;
 document.body.appendChild(lightbox);
 let lbItems = [];
 let lbIndex = 0;
@@ -843,7 +843,7 @@ function renderReplyFiles() {
   if (!box) return;
   box.innerHTML = replyFiles.map((f, i) => `<span class="att-chip" title="${esc(f.file.name)}">
     ${f.url ? `<img src="${f.url}" alt="" />` : '<b>PDF</b>'}
-    <button type="button" data-unfile="${i}" aria-label="Remove ${esc(f.file.name)}">✕</button></span>`).join('');
+    <button type="button" data-unfile="${i}" aria-label="Remove ${esc(f.file.name)}"><svg class="ic" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></span>`).join('');
 }
 function clearReplyFiles() {
   replyFiles.forEach((f) => f.url && URL.revokeObjectURL(f.url));

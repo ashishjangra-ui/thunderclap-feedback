@@ -73,7 +73,7 @@
     '.files{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.files:empty{display:none}' +
     '.f{position:relative;width:52px;height:52px;border-radius:8px;border:1px solid #283b43;background:#0f1518;overflow:hidden;display:grid;place-items:center;font:600 10px "DM Mono",ui-monospace,monospace;color:#adbbc1}' +
     '.f img{width:100%;height:100%;object-fit:cover}' +
-    '.f button{position:absolute;top:2px;right:2px;width:16px;height:16px;border:0;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;font-size:11px;line-height:16px;padding:0;cursor:pointer}' +
+    '.f button{position:absolute;top:2px;right:2px;width:16px;height:16px;border:0;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;padding:0;cursor:pointer;display:grid;place-items:center}' +
     '.card.drop{outline:2px dashed #abe5b1;outline-offset:-4px}' +
     '</style>' +
     '<div class="hl"></div><div class="pins"></div>' +
@@ -116,7 +116,7 @@
       if (f.url) { var im = document.createElement('img'); im.src = f.url; im.alt = ''; d.appendChild(im); }
       else d.appendChild(document.createTextNode('PDF'));
       var x = document.createElement('button');
-      x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove ' + f.file.name);
+      x.type = 'button'; x.innerHTML = '<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>'; x.setAttribute('aria-label', 'Remove ' + f.file.name);
       x.addEventListener('click', function () { if (f.url) URL.revokeObjectURL(f.url); files.splice(i, 1); renderFiles(); });
       d.appendChild(x);
       filesBox.appendChild(d);

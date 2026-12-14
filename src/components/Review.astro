@@ -51,7 +51,7 @@ const STATUSES = [
         <span id="count-badge">0</span>
       </button>
       {isTeam
-        ? <a class="btn btn-ghost btn-sm back" href="/app" aria-label="Back to canvases">←</a>
+        ? <a class="btn btn-ghost btn-sm back" href="/app" aria-label="Back to canvases"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></a>
         : <img class="rv-logo" src="/logo.svg" alt="Thunderclap" width="205" height="21" />}
       <div class="rv-title">
         <strong>{canvas.name}</strong>
@@ -72,8 +72,8 @@ const STATUSES = [
     </div>
 
     <div class="rv-right">
-      <button class="btn btn-ghost btn-sm" id="reload-btn" type="button" title="Reload page">↻</button>
-      <a class="btn btn-ghost btn-sm hide-sm" id="open-btn" href={canvas.url} target="_blank" rel="noopener">Open site ↗</a>
+      <button class="btn btn-ghost btn-sm" id="reload-btn" type="button" title="Reload page" aria-label="Reload page"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg></button>
+      <a class="btn btn-ghost btn-sm hide-sm" id="open-btn" href={canvas.url} target="_blank" rel="noopener">Open site <svg class="ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
       <ThemeSwitch />
       {isTeam && <button class="btn btn-primary btn-sm" id="share-btn" type="button">Share</button>}
     </div>
@@ -85,7 +85,7 @@ const STATUSES = [
         <div class="sb-title">
           <strong>Comments</strong><span class="pill mono" id="total-count">0</span>
           <span class="grow"></span>
-          <button class="btn btn-ghost btn-sm sb-close" id="sidebar-close" type="button" aria-label="Hide comments">✕</button>
+          <button class="btn btn-ghost btn-sm sb-close" id="sidebar-close" type="button" aria-label="Hide comments"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </div>
 
         <label class="search">
@@ -196,7 +196,7 @@ const STATUSES = [
             <label class="check strong"><input type="checkbox" id="bulk-all" /> Select all <span class="mono muted" id="bulk-total">(0)</span></label>
             <span class="grow"></span>
             <span class="mono muted" id="bulk-count">0 selected</span>
-            <button class="btn btn-ghost btn-sm" id="bulk-close" type="button" aria-label="Exit selection">✕</button>
+            <button class="btn btn-ghost btn-sm" id="bulk-close" type="button" aria-label="Exit selection"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
           </div>
           <div class="bulk-grid">
             <select class="select" id="bulk-status" aria-label="Change status to">
@@ -364,7 +364,7 @@ const STATUSES = [
   .menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 170px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 4px; display: grid; }
   .menu button { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; color: var(--text); display: flex; justify-content: space-between; gap: 12px; }
   .menu button:hover { background: var(--surface); }
-  .menu button.on::after { content: '✓'; color: var(--accent); font-weight: 700; }
+  .menu button.on::after { content: ''; width: 14px; height: 14px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat; color: var(--accent); font-weight: 700; }
   .check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; user-select: none; }
   .check.strong { font-weight: 600; color: var(--text); }
   .check input { width: 15px; height: 15px; accent-color: var(--green-sea); margin: 0; }
@@ -390,7 +390,11 @@ const STATUSES = [
   .sb-empty { padding: 32px 16px; text-align: center; color: var(--muted-2); font-size: 14px; display: grid; gap: 8px; }
   .sb-empty strong { color: var(--text); font-weight: 500; font-size: 15px; }
   .grp { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; padding: 10px 6px 4px; font: 600 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); cursor: pointer; text-align: left; }
-  .grp .caret { transition: transform .15s; font-size: 9px; }
+  .grp .caret { transition: transform .15s; display: inline-flex; }
+  .ic { flex: none; display: block; }
+  #open-btn .ic { display: inline-block; vertical-align: -2px; }
+  .lbl button, .cm-file-del, .att-chip button { display: inline-grid; place-items: center; }
+  .lightbox .lb-nav { display: grid; place-items: center; }
   .grp.collapsed .caret { transform: rotate(-90deg); }
   .grp .n { color: var(--muted-2); font-weight: 500; }
 
