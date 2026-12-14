@@ -12,16 +12,17 @@ export const POST = handler(async ({ params, request, locals }) => {
     ? [locals.user.id, locals.user.name, locals.user.email, 0]
     : [null, str(b.author_name, { required: true, max: 80, name: 'Your name' }), str(b.author_email, { max: 200 }) || null, 1];
   const t = now();
+  const commentId = randomId();
 
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO comments (id, thread_id, user_id, author_name, author_email, is_guest, body, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(randomId(), thread.id, ...author, text, t),
+    ).bind(commentId, thread.id, ...author, text, t),
     env.DB.prepare('UPDATE threads SET updated_at = ? WHERE id = ?').bind(t, thread.id),
     ...(role === 'team'
       ? [env.DB.prepare('INSERT OR REPLACE INTO thread_reads (user_id, thread_id, read_at) VALUES (?, ?, ?)').bind(locals.user.id, thread.id, t)]
       : []),
   ]);
-  return json({ thread: await getThread(env.DB, thread.id, viewer(role, locals.user)) }, 201);
+  return json({ comment_id: commentId, thread: await getThread(env.DB, thread.id, viewer(role, locals.user)) }, 201);
 });

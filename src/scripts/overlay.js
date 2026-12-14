@@ -22,6 +22,8 @@
   var draft = null;
   var sending = false;
   var elCache = {};
+  var shot = null;      // Promise<{blob,w,h}|null> screenshot of the drafted spot
+  var files = [];       // attachments picked in the composer: {file, url}
 
   function post(msg) { window.parent.postMessage(msg, APP); }
 
@@ -66,12 +68,21 @@
     'button.b{border:0;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer}' +
     '.b.ghost{background:transparent;color:#adbbc1}.b.ghost:hover{color:#fafafa}' +
     '.b.go{background:#abe5b1;color:#0c3c30}.b.go:hover{background:#d0edd6}.b.go[disabled]{opacity:.5;cursor:default}' +
+    '.tools{display:flex;align-items:center;gap:6px;margin-top:8px}' +
+    '.clip{border:0;background:transparent;color:#adbbc1;cursor:pointer;padding:4px;border-radius:6px;display:grid;place-items:center}.clip:hover{color:#abe5b1;background:#0f1518}' +
+    '.files{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.files:empty{display:none}' +
+    '.f{position:relative;width:52px;height:52px;border-radius:8px;border:1px solid #283b43;background:#0f1518;overflow:hidden;display:grid;place-items:center;font:600 10px "DM Mono",ui-monospace,monospace;color:#adbbc1}' +
+    '.f img{width:100%;height:100%;object-fit:cover}' +
+    '.f button{position:absolute;top:2px;right:2px;width:16px;height:16px;border:0;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;font-size:11px;line-height:16px;padding:0;cursor:pointer}' +
+    '.card.drop{outline:2px dashed #abe5b1;outline-offset:-4px}' +
     '</style>' +
     '<div class="hl"></div><div class="pins"></div>' +
     '<div class="card" hidden><label>New comment</label>' +
     '<textarea placeholder="Leave your feedback…" maxlength="5000"></textarea>' +
+    '<div class="files"></div>' +
+    '<input type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" hidden>' +
     '<div class="err" hidden></div>' +
-    '<div class="row"><span class="hint">Ctrl + Enter</span><button class="b ghost" data-a="cancel">Cancel</button><button class="b go" data-a="post">Post</button></div></div>';
+    '<div class="row"><button class="clip" data-a="attach" type="button" title="Attach images or PDF (or paste)" aria-label="Attach files"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.6-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg></button><span class="hint">Ctrl + Enter</span><button class="b ghost" data-a="cancel">Cancel</button><button class="b go" data-a="post">Post</button></div></div>';
   document.documentElement.appendChild(host);
 
   var hl = root.querySelector('.hl');
@@ -80,6 +91,106 @@
   var textarea = card.querySelector('textarea');
   var errBox = card.querySelector('.err');
   var postBtn = card.querySelector('[data-a="post"]');
+  var filesBox = card.querySelector('.files');
+  var fileInput = card.querySelector('input[type="file"]');
+
+  // ---------- attachments ----------
+  var OK_TYPES = /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/;
+  function showErr(msg) { errBox.textContent = msg; errBox.hidden = false; }
+  function addFiles(list) {
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
+      if (files.length >= 10) { showErr('Up to 10 files per comment.'); break; }
+      if (!OK_TYPES.test(f.type)) { showErr('Only PNG, JPG, GIF, WebP and PDF files.'); continue; }
+      if (f.size > 10 * 1024 * 1024) { showErr(f.name + ' is over 10 MB.'); continue; }
+      files.push({ file: f, url: /^image\//.test(f.type) ? URL.createObjectURL(f) : null });
+    }
+    renderFiles();
+  }
+  function renderFiles() {
+    filesBox.textContent = '';
+    files.forEach(function (f, i) {
+      var d = document.createElement('div');
+      d.className = 'f';
+      d.title = f.file.name;
+      if (f.url) { var im = document.createElement('img'); im.src = f.url; im.alt = ''; d.appendChild(im); }
+      else d.appendChild(document.createTextNode('PDF'));
+      var x = document.createElement('button');
+      x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove ' + f.file.name);
+      x.addEventListener('click', function () { if (f.url) URL.revokeObjectURL(f.url); files.splice(i, 1); renderFiles(); });
+      d.appendChild(x);
+      filesBox.appendChild(d);
+    });
+    if (draft) tick(true);
+  }
+  function clearFiles() { files.forEach(function (f) { if (f.url) URL.revokeObjectURL(f.url); }); files = []; renderFiles(); }
+  fileInput.addEventListener('change', function () { addFiles(fileInput.files); fileInput.value = ''; });
+  textarea.addEventListener('paste', function (e) {
+    var items = (e.clipboardData && e.clipboardData.files) || [];
+    if (items.length) { e.preventDefault(); addFiles(items); }
+  });
+  card.addEventListener('dragover', function (e) { e.preventDefault(); card.classList.add('drop'); });
+  card.addEventListener('dragleave', function () { card.classList.remove('drop'); });
+  card.addEventListener('drop', function (e) {
+    e.preventDefault(); card.classList.remove('drop');
+    if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+  });
+
+  // ---------- screenshot of the pinned spot ----------
+  var h2cLoad = null;
+  function loadH2c() {
+    if (typeof window.html2canvas === 'function') return Promise.resolve(window.html2canvas);
+    if (h2cLoad) return h2cLoad;
+    h2cLoad = new Promise(function (resolve, reject) {
+      // Keep the library off a site's AMD loader so it lands on window.
+      var amd = window.define;
+      try { window.define = undefined; } catch (e) {}
+      var sc = document.createElement('script');
+      sc.src = proxyUrl('/__h2c.js');
+      sc.onload = function () {
+        try { window.define = amd; } catch (e) {}
+        typeof window.html2canvas === 'function' ? resolve(window.html2canvas) : reject(new Error('no html2canvas'));
+      };
+      sc.onerror = function () { try { window.define = amd; } catch (e) {} reject(new Error('load failed')); };
+      document.head.appendChild(sc);
+    });
+    h2cLoad.catch(function () { h2cLoad = null; });
+    return h2cLoad;
+  }
+
+  // Captures what the reviewer sees (the viewport) with the pin drawn on it.
+  function capture(cx, cy) {
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var scale = Math.min(window.devicePixelRatio || 1, 1600 / vw);
+    return loadH2c().then(function (h2c) {
+      return h2c(document.documentElement, {
+        x: window.scrollX, y: window.scrollY, width: vw, height: vh,
+        windowWidth: vw, windowHeight: vh, scale: scale,
+        proxy: proxyUrl('/__img'), useCORS: false, allowTaint: false,
+        imageTimeout: 8000, logging: false,
+        ignoreElements: function (el) { return el === host || el.tagName === 'TC-FEEDBACK-LAYER'; },
+      });
+    }).then(function (canvas) {
+      var g = canvas.getContext('2d');
+      var px = cx * scale, py = cy * scale, r = 15 * scale;
+      g.save();
+      g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 10 * scale; g.shadowOffsetY = 3 * scale;
+      g.beginPath();
+      g.moveTo(px, py);
+      g.arc(px + r, py - r, r, Math.PI * 0.5, Math.PI * 2.5 - 0.0001);
+      g.closePath();
+      g.fillStyle = '#f6c24a'; g.fill();
+      g.shadowColor = 'transparent';
+      g.lineWidth = 2 * scale; g.strokeStyle = '#0f1518'; g.stroke();
+      g.restore();
+      return new Promise(function (resolve) {
+        canvas.toBlob(function (b) {
+          if (b && b.type === 'image/webp') return resolve({ blob: b, w: canvas.width, h: canvas.height });
+          canvas.toBlob(function (j) { resolve(j ? { blob: j, w: canvas.width, h: canvas.height } : null); }, 'image/jpeg', 0.85);
+        }, 'image/webp', 0.85);
+      });
+    }).catch(function () { return null; });
+  }
 
   // ---------- anchoring ----------
   function esc(s) { return window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/[^a-zA-Z0-9_-]/g, '\\$&'); }
@@ -253,6 +364,8 @@
     errBox.hidden = true;
     tick(true);
     textarea.focus();
+    // Wait a frame so the hover outline is gone, then grab the screenshot in the background.
+    shot = new Promise(function (res) { requestAnimationFrame(function () { res(capture(cx, cy)); }); });
     post({ type: 'tc:drafting', drafting: true });
   }
 
@@ -262,6 +375,8 @@
     postBtn.disabled = false;
     postBtn.textContent = 'Post';
     textarea.value = '';
+    clearFiles();
+    shot = null;
     draftEl.style.display = 'none';
     card.hidden = true;
     post({ type: 'tc:drafting', drafting: false });
@@ -275,13 +390,14 @@
     postBtn.disabled = true;
     postBtn.textContent = 'Posting…';
     errBox.hidden = true;
-    post({ type: 'tc:submit', anchor: draft, body: body });
+    post({ type: 'tc:submit', anchor: draft, body: body, files: files.map(function (f) { return f.file; }) });
   }
 
   card.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('[data-a]');
     if (!a) return;
     if (a.dataset.a === 'cancel') clearDraft();
+    if (a.dataset.a === 'attach') fileInput.click();
     if (a.dataset.a === 'post') submit();
   });
   textarea.addEventListener('keydown', function (e) {
@@ -337,7 +453,13 @@
       case 'tc:pins': pins = d.pins || []; activeId = d.activeId || null; renderPins(); break;
       case 'tc:active': activeId = d.id || null; tick(true); break;
       case 'tc:focus': focusPin(d.id); break;
-      case 'tc:draft-done': clearDraft(); break;
+      case 'tc:draft-done':
+        var pending = shot;
+        clearDraft();
+        if (d.threadId && pending) pending.then(function (s) {
+          if (s) post({ type: 'tc:screenshot', threadId: d.threadId, blob: s.blob, w: s.w, h: s.h });
+        });
+        break;
       case 'tc:draft-cancel': if (draft) clearDraft(); break;
       case 'tc:draft-error':
         sending = false; postBtn.disabled = false; postBtn.textContent = 'Post';

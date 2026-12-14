@@ -5,11 +5,12 @@ import { HttpError, safeEqual } from './util.js';
  *  - "team":  any signed-in team member (one shared agency workspace)
  *  - "guest": anyone holding the canvas share token (sent as the x-share-token header)
  */
-export async function canvasAccess(db, canvasId, { user, request }) {
+export async function canvasAccess(db, canvasId, { user, request, token: tokenParam }) {
   const canvas = await db.prepare('SELECT * FROM canvases WHERE id = ?').bind(canvasId).first();
   if (!canvas) throw new HttpError(404, 'Canvas not found');
   if (user) return { canvas, role: 'team' };
-  const token = request.headers.get('x-share-token');
+  // <img> tags can't send headers, so file URLs may carry the share token as ?s=.
+  const token = request.headers.get('x-share-token') || tokenParam;
   if (token && canvas.share_enabled && !canvas.archived && safeEqual(token, canvas.share_token)) {
     return { canvas, role: 'guest' };
   }

@@ -1,4 +1,5 @@
 import { HttpError, str } from './util.js';
+import { filesForCanvasStmt, filesForThreadStmt } from './files.js';
 
 const COMMENT_COLS = 'c.id, c.thread_id, c.author_name, c.is_guest, c.body, c.created_at, c.user_id';
 // read_at is per signed-in user (0 when there is none, i.e. guests).
@@ -9,10 +10,23 @@ const THREAD_FROM = `threads t
 
 export const STATUSES = ['open', 'in_progress', 'in_review', 'resolved'];
 
-function shape(t, comments) {
+function shape(t, comments, files = []) {
   let labels = [];
   try { labels = JSON.parse(t.labels || '[]'); } catch { /* bad data */ }
-  return { ...t, labels: Array.isArray(labels) ? labels : [], comments };
+  const byComment = new Map();
+  for (const f of files) {
+    if (f.kind === 'file' && f.comment_id) {
+      if (!byComment.has(f.comment_id)) byComment.set(f.comment_id, []);
+      byComment.get(f.comment_id).push(f);
+    }
+  }
+  return {
+    ...t,
+    labels: Array.isArray(labels) ? labels : [],
+    screenshot: files.find((f) => f.kind === 'screenshot') || null,
+    file_count: files.filter((f) => f.kind === 'file').length,
+    comments: comments.map((c) => ({ ...c, files: byComment.get(c.id) || [] })),
+  };
 }
 
 /**
@@ -21,29 +35,36 @@ function shape(t, comments) {
  */
 export async function listThreads(db, canvasId, { userId = null, guest = false } = {}) {
   const vis = guest ? `AND t.visibility = 'public'` : '';
-  const [threads, comments] = await db.batch([
+  const [threads, comments, files] = await db.batch([
     db.prepare(`SELECT ${THREAD_COLS} FROM ${THREAD_FROM} WHERE t.canvas_id = ? ${vis} ORDER BY t.number ASC`)
       .bind(userId, canvasId),
     db.prepare(
       `SELECT ${COMMENT_COLS} FROM comments c JOIN threads t ON t.id = c.thread_id
        WHERE t.canvas_id = ? ${vis} ORDER BY c.created_at ASC`
     ).bind(canvasId),
+    filesForCanvasStmt(db, canvasId, guest),
   ]);
+  const filesByThread = new Map();
+  for (const f of files.results) {
+    if (!filesByThread.has(f.thread_id)) filesByThread.set(f.thread_id, []);
+    filesByThread.get(f.thread_id).push(f);
+  }
   const byThread = new Map();
   for (const c of comments.results) {
     if (!byThread.has(c.thread_id)) byThread.set(c.thread_id, []);
     byThread.get(c.thread_id).push(c);
   }
-  return threads.results.map((t) => shape(t, byThread.get(t.id) || []));
+  return threads.results.map((t) => shape(t, byThread.get(t.id) || [], filesByThread.get(t.id) || []));
 }
 
 export async function getThread(db, id, { userId = null } = {}) {
   const t = await db.prepare(`SELECT ${THREAD_COLS} FROM ${THREAD_FROM} WHERE t.id = ?`).bind(userId, id).first();
   if (!t) return null;
-  const c = await db.prepare(
-    `SELECT ${COMMENT_COLS} FROM comments c WHERE c.thread_id = ? ORDER BY c.created_at ASC`
-  ).bind(id).all();
-  return shape(t, c.results);
+  const [c, f] = await db.batch([
+    db.prepare(`SELECT ${COMMENT_COLS} FROM comments c WHERE c.thread_id = ? ORDER BY c.created_at ASC`).bind(id),
+    filesForThreadStmt(db, id),
+  ]);
+  return shape(t, c.results, f.results);
 }
 
 /** Validates the team-editable workflow fields. Returns only the keys that were sent. */

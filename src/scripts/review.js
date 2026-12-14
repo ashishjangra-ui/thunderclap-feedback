@@ -76,6 +76,40 @@ const pageName = (p) => (p === '/' ? 'Home page' : p);
 // ---------- API ----------
 const call = (path, opts = {}) => api(path, { ...opts, shareToken: cfg.shareToken });
 
+// ---------- files (screenshots + attachments, stored in R2) ----------
+const OK_TYPES = /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/;
+const MAX_BYTES = 10 * 1024 * 1024;
+const isImage = (f) => /^image\//.test(f.mime);
+// <img> can't send the share-token header, so guests pass it in the URL.
+const fileUrl = (f) => `/api/files/${encodeURIComponent(f.id)}${cfg.shareToken ? `?s=${encodeURIComponent(cfg.shareToken)}` : ''}`;
+const fmtSize = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+async function uploadFile(threadId, file, { kind = 'file', commentId, w, h } = {}) {
+  const q = new URLSearchParams({ kind });
+  if (commentId) q.set('comment_id', commentId);
+  if (w) q.set('w', String(w));
+  if (h) q.set('h', String(h));
+  const headers = { 'content-type': file.type, 'x-file-name': encodeURIComponent(file.name || kind) };
+  if (cfg.shareToken) headers['x-share-token'] = cfg.shareToken;
+  const res = await fetch(`/api/threads/${encodeURIComponent(threadId)}/files?${q}`, {
+    method: 'POST', headers, body: file, credentials: 'same-origin',
+  });
+  let data = {};
+  try { data = await res.json(); } catch { /* empty */ }
+  if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
+  return data.thread;
+}
+
+/** Upload several attachments to one comment; returns the latest thread (or null). */
+async function uploadAll(threadId, commentId, files) {
+  let latest = null;
+  for (const f of files) {
+    try { latest = await uploadFile(threadId, f, { commentId }); }
+    catch (err) { toast(`${f.name || 'File'}: ${err.message}`, true); }
+  }
+  return latest;
+}
+
 async function loadThreads() {
   const { threads } = await call(`/api/canvases/${cfg.canvasId}/threads`);
   state.threads = threads;
@@ -185,7 +219,15 @@ window.addEventListener('message', async (e) => {
       openThread(d.id, { fromPin: true });
       break;
     case 'tc:submit':
-      createThread(d.anchor, d.body);
+      createThread(d.anchor, d.body, Array.isArray(d.files) ? d.files : []);
+      break;
+    case 'tc:screenshot':
+      if (d.threadId && d.blob instanceof Blob) {
+        const shotFile = new File([d.blob], 'screenshot', { type: d.blob.type });
+        uploadFile(d.threadId, shotFile, { kind: 'screenshot', w: d.w, h: d.h })
+          .then((t) => { if (t) { upsert(t); renderAll(); } })
+          .catch(() => { /* a missing screenshot is not worth an error */ });
+      }
       break;
     case 'tc:key':
       if (d.key === 'c' || d.key === 'C') setMode(state.mode === 'comment' ? 'browse' : 'comment');
@@ -208,7 +250,7 @@ frame.addEventListener('load', () => {
 });
 
 // ---------- creating ----------
-async function createThread(anchor, body) {
+async function createThread(anchor, body, files = []) {
   if (cfg.archived) {
     toFrame({ type: 'tc:draft-error', message: 'This canvas is archived.' });
     return;
@@ -224,12 +266,16 @@ async function createThread(anchor, body) {
       body: { anchor, body, breakpoint: state.bp, ...author },
     });
     upsert(thread);
-    toFrame({ type: 'tc:draft-done' });
+    toFrame({ type: 'tc:draft-done', threadId: thread.id });
     if (!state.statuses.has('open')) { state.statuses.add('open'); savePrefs(); }
     state.activeId = thread.id;
     renderAll();
     list.querySelector(`[data-id="${CSS.escape(thread.id)}"]`)?.scrollIntoView({ block: 'nearest' });
     toast(`Comment #${thread.number} posted`);
+    if (files.length) {
+      const latest = await uploadAll(thread.id, thread.comments[0]?.id, files);
+      if (latest) { upsert(latest); renderAll(); }
+    }
   } catch (err) {
     toFrame({ type: 'tc:draft-error', message: err.message });
   }
@@ -305,6 +351,7 @@ function activeFilterCount() {
 }
 
 // ---------- list ----------
+const CLIP = '<svg class="ic-clip" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.6-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>';
 const LOCK = '<span class="ic-private" title="Private: team only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>';
 
 function shortDate(ts) {
@@ -318,7 +365,8 @@ function itemHtml(t, showPage) {
   const replies = t.comments.length - 1;
   const sel = state.selected.has(t.id);
   const classes = ['th-item', t.id === state.activeId && 'active', isUnread(t) && 'unread', sel && 'selected'].filter(Boolean).join(' ');
-  return `<div class="${classes}" data-id="${esc(t.id)}" role="button" tabindex="0">
+  const thumb = t.screenshot ? `<img class="th-thumb" src="${esc(fileUrl(t.screenshot))}" alt="" loading="lazy" decoding="async" />` : '';
+  return `<div class="${classes}${thumb ? ' has-thumb' : ''}" data-id="${esc(t.id)}" role="button" tabindex="0">
     <input class="th-check" type="checkbox" ${sel ? 'checked' : ''} tabindex="-1" aria-label="Select comment ${t.number}" />
     <span class="th-num n-${esc(t.status)}">${t.number}</span>
     <span class="th-main">
@@ -331,10 +379,12 @@ function itemHtml(t, showPage) {
         <span class="st-tag"><i class="st-dot s-${esc(t.status)}"></i>${STATUS[t.status] || t.status}</span>
         <span>${BP_LABEL[t.breakpoint] || 'Desktop'}</span>
         ${replies > 0 ? `<span>${replies} repl${replies === 1 ? 'y' : 'ies'}</span>` : ''}
+        ${t.file_count ? `<span class="th-clip" title="${t.file_count} attachment${t.file_count === 1 ? '' : 's'}">${CLIP}${t.file_count}</span>` : ''}
         ${t.labels.map((l) => `<span class="lbl">${esc(l)}</span>`).join('')}
         ${showPage ? `<span class="mono" title="${esc(t.page_path)}">${esc(t.page_path)}</span>` : ''}
       </span>
     </span>
+    ${thumb}
   </div>`;
 }
 
@@ -675,6 +725,7 @@ function renderDetail(fresh = false) {
   detail.hidden = false;
 
   if (fresh || !detail.querySelector('.dt-comments')) {
+    if (typeof clearReplyFiles === 'function' && replyFiles.length) clearReplyFiles();
     detail.innerHTML = `
       <div class="dt-head">
         <button class="btn btn-ghost btn-sm" data-act="close" type="button" aria-label="Back">←</button>
@@ -687,7 +738,12 @@ function renderDetail(fresh = false) {
       <div class="dt-comments"></div>
       <form class="dt-reply">
         <textarea class="textarea" name="body" placeholder="Reply… use @name to mention" maxlength="5000" required></textarea>
-        <div class="dt-reply-row"><span class="hint">Ctrl + Enter to send</span><button class="btn btn-primary btn-sm" type="submit">Reply</button></div>
+        <div class="att-chips" data-chips></div>
+        <input type="file" data-files multiple accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" hidden />
+        <div class="dt-reply-row">
+          <button class="clip-btn" type="button" data-act="attach" title="Attach images or PDF (or paste)" aria-label="Attach files">${CLIP}</button>
+          <span class="hint">Ctrl + Enter to send</span><button class="btn btn-primary btn-sm" type="submit">Reply</button>
+        </div>
       </form>
       <datalist id="label-suggest"></datalist>`;
   }
@@ -712,16 +768,117 @@ function renderDetail(fresh = false) {
   if (dl) dl.innerHTML = [...new Set(['Bug', 'Copy', 'Design', 'Content', 'Dev', 'SEO', ...state.threads.flatMap((x) => x.labels)])]
     .filter((l) => !t.labels.includes(l)).map((l) => `<option value="${esc(l)}">`).join('');
 
-  detail.querySelector('.dt-comments').innerHTML = t.comments.map((c) => `
+  const shotHtml = t.screenshot ? `<figure class="dt-shot">
+      <button type="button" data-view="${esc(t.screenshot.id)}" aria-label="View screenshot of comment #${t.number}">
+        <img src="${esc(fileUrl(t.screenshot))}" alt="Screenshot of the page where comment #${t.number} was left" decoding="async" /></button>
+      <figcaption>Screenshot · ${esc(t.page_path)}</figcaption></figure>` : '';
+  detail.querySelector('.dt-comments').innerHTML = shotHtml + t.comments.map((c) => `
     <div class="cm ${c.is_guest ? 'guest' : ''}">
       <span class="cm-av">${esc(initials(c.author_name))}</span>
       <div>
         <div class="cm-head"><b>${esc(c.author_name)}</b>${c.is_guest ? '<span class="guest-tag">Client</span>' : ''}<time datetime="${new Date(c.created_at).toISOString()}" title="${new Date(c.created_at).toLocaleString()}">${timeAgo(c.created_at)}</time>
           ${isTeam ? `<button class="cm-del" data-del="${esc(c.id)}" type="button">Delete</button>` : ''}</div>
         <div class="cm-body">${withMentions(c.body)}</div>
+        ${filesHtml(c.files || [])}
       </div>
     </div>`).join('');
 }
+
+function filesHtml(files) {
+  if (!files.length) return '';
+  return `<div class="cm-files">${files.map((f) => `<span class="cm-file">
+    ${isImage(f)
+      ? `<button type="button" class="cm-img" data-view="${esc(f.id)}" aria-label="View ${esc(f.name)}"><img src="${esc(fileUrl(f))}" alt="${esc(f.name)}" loading="lazy" decoding="async" /></button>`
+      : `<a class="cm-doc" href="${esc(fileUrl(f))}" target="_blank" rel="noopener"><b>PDF</b><span>${esc(f.name)}</span><small>${fmtSize(f.size)}</small></a>`}
+    ${isTeam ? `<button type="button" class="cm-file-del" data-delfile="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">✕</button>` : ''}
+  </span>`).join('')}</div>`;
+}
+
+// ---------- lightbox ----------
+const lightbox = document.createElement('dialog');
+lightbox.className = 'lightbox';
+lightbox.setAttribute('aria-label', 'Image preview');
+lightbox.innerHTML = `<div class="lb-bar"><span class="lb-title"></span><span class="lb-count mono"></span>
+  <a class="btn btn-ghost btn-sm lb-open" target="_blank" rel="noopener">Open original</a>
+  <button class="btn btn-ghost btn-sm" type="button" data-lb="close" aria-label="Close preview">✕</button></div>
+  <button class="lb-nav prev" type="button" data-lb="prev" aria-label="Previous image">‹</button>
+  <img class="lb-img" alt="" />
+  <button class="lb-nav next" type="button" data-lb="next" aria-label="Next image">›</button>`;
+document.body.appendChild(lightbox);
+let lbItems = [];
+let lbIndex = 0;
+function showLb(i) {
+  lbIndex = (i + lbItems.length) % lbItems.length;
+  const f = lbItems[lbIndex];
+  const img = lightbox.querySelector('.lb-img');
+  img.src = fileUrl(f);
+  img.alt = f.kind === 'screenshot' ? 'Screenshot' : f.name;
+  lightbox.querySelector('.lb-title').textContent = f.kind === 'screenshot' ? 'Screenshot' : f.name;
+  lightbox.querySelector('.lb-count').textContent = lbItems.length > 1 ? `${lbIndex + 1} / ${lbItems.length}` : '';
+  lightbox.querySelector('.lb-open').href = fileUrl(f);
+  lightbox.querySelectorAll('.lb-nav').forEach((b) => { b.hidden = lbItems.length < 2; });
+}
+function openLightbox(t, fileId) {
+  lbItems = [t.screenshot, ...t.comments.flatMap((c) => c.files || [])].filter((f) => f && isImage(f));
+  const i = lbItems.findIndex((f) => f.id === fileId);
+  if (i < 0) return;
+  showLb(i);
+  lightbox.showModal();
+}
+lightbox.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-lb]')?.dataset.lb;
+  if (a === 'close' || e.target === lightbox) lightbox.close();
+  if (a === 'prev') showLb(lbIndex - 1);
+  if (a === 'next') showLb(lbIndex + 1);
+});
+lightbox.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') showLb(lbIndex - 1);
+  if (e.key === 'ArrowRight') showLb(lbIndex + 1);
+});
+
+// ---------- reply attachments ----------
+let replyFiles = [];
+function renderReplyFiles() {
+  const box = detail.querySelector('[data-chips]');
+  if (!box) return;
+  box.innerHTML = replyFiles.map((f, i) => `<span class="att-chip" title="${esc(f.file.name)}">
+    ${f.url ? `<img src="${f.url}" alt="" />` : '<b>PDF</b>'}
+    <button type="button" data-unfile="${i}" aria-label="Remove ${esc(f.file.name)}">✕</button></span>`).join('');
+}
+function clearReplyFiles() {
+  replyFiles.forEach((f) => f.url && URL.revokeObjectURL(f.url));
+  replyFiles = [];
+  renderReplyFiles();
+}
+function addReplyFiles(list) {
+  for (const f of list) {
+    if (replyFiles.length >= 10) { toast('Up to 10 files per comment', true); break; }
+    if (!OK_TYPES.test(f.type)) { toast('Only PNG, JPG, GIF, WebP and PDF files', true); continue; }
+    if (f.size > MAX_BYTES) { toast(`${f.name} is over 10 MB`, true); continue; }
+    replyFiles.push({ file: f, url: /^image\//.test(f.type) ? URL.createObjectURL(f) : null });
+  }
+  renderReplyFiles();
+}
+detail.addEventListener('change', (e) => {
+  if (e.target.matches('[data-files]')) { addReplyFiles(e.target.files); e.target.value = ''; }
+});
+detail.addEventListener('paste', (e) => {
+  if (!e.target.closest('.dt-reply')) return;
+  const fl = e.clipboardData?.files;
+  if (fl && fl.length) { e.preventDefault(); addReplyFiles(fl); }
+});
+detail.addEventListener('dragover', (e) => {
+  const f = e.target.closest('.dt-reply');
+  if (f) { e.preventDefault(); f.classList.add('drop'); }
+});
+detail.addEventListener('dragleave', (e) => e.target.closest('.dt-reply')?.classList.remove('drop'));
+detail.addEventListener('drop', (e) => {
+  const f = e.target.closest('.dt-reply');
+  if (!f) return;
+  e.preventDefault();
+  f.classList.remove('drop');
+  if (e.dataTransfer?.files.length) addReplyFiles(e.dataTransfer.files);
+});
 
 async function patchThread(t, body, message) {
   const { thread } = await call(`/api/threads/${t.id}`, { method: 'PATCH', body });
@@ -735,9 +892,27 @@ detail.addEventListener('click', async (e) => {
   const del = e.target.closest('[data-del]')?.dataset.del;
   const vis = e.target.closest('[data-vis]')?.dataset.vis;
   const unlabel = e.target.closest('[data-unlabel]')?.dataset.unlabel;
+  const view = e.target.closest('[data-view]')?.dataset.view;
+  const delFile = e.target.closest('[data-delfile]')?.dataset.delfile;
+  const unfile = e.target.closest('[data-unfile]')?.dataset.unfile;
   const t = state.threads.find((x) => x.id === state.detailId);
   if (!t) return;
+  if (act === 'attach') { detail.querySelector('[data-files]').click(); return; }
+  if (view) { openLightbox(t, view); return; }
+  if (unfile !== undefined) {
+    const [gone] = replyFiles.splice(Number(unfile), 1);
+    if (gone?.url) URL.revokeObjectURL(gone.url);
+    renderReplyFiles();
+    return;
+  }
   try {
+    if (delFile) {
+      if (!confirm('Remove this attachment?')) return;
+      const { thread } = await call(`/api/files/${delFile}`, { method: 'DELETE' });
+      upsert(thread);
+      renderAll();
+      return;
+    }
     if (act === 'close') closeDetail();
     if (act === 'resolve') {
       const status = t.status === 'resolved' ? 'open' : 'resolved';
@@ -797,10 +972,17 @@ detail.addEventListener('submit', async (e) => {
   const btn = form.querySelector('[type=submit]');
   btn.disabled = true;
   try {
-    const { thread } = await call(`/api/threads/${state.detailId}/comments`, { method: 'POST', body: { body, ...author } });
+    const threadId = state.detailId;
+    const { thread, comment_id: commentId } = await call(`/api/threads/${threadId}/comments`, { method: 'POST', body: { body, ...author } });
     upsert(thread);
     form.body.value = '';
+    const pending = replyFiles.map((f) => f.file);
+    clearReplyFiles();
     renderAll();
+    if (pending.length && commentId) {
+      const latest = await uploadAll(threadId, commentId, pending);
+      if (latest) { upsert(latest); renderAll(); }
+    }
     const box = detail.querySelector('.dt-comments');
     box.scrollTop = box.scrollHeight;
   } catch (err) { toast(err.message, true); }

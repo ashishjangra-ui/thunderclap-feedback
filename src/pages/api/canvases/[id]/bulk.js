@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { handler, json, readJson, now, HttpError } from '../../../../lib/util.js';
 import { canvasAccess, requireTeam } from '../../../../lib/access.js';
 import { listThreads, workflowFields, updateClause } from '../../../../lib/threads.js';
+import { purgeFiles } from '../../../../lib/files.js';
 
 const MAX = 2000;
 
@@ -24,6 +25,7 @@ export const POST = handler(async ({ params, request, locals }) => {
   const stmts = [];
 
   if (b.delete === true) {
+    await purgeFiles(env, `thread_id IN (SELECT id FROM threads WHERE ${scope})`, [canvas.id, idList]);
     stmts.push(env.DB.prepare(`DELETE FROM threads WHERE ${scope}`).bind(canvas.id, idList));
   } else {
     const fields = await workflowFields(env.DB, b);

@@ -20,6 +20,10 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Screenshots and attachments. Create once: npx wrangler r2 bucket create thunderclap-feedback-files
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "thunderclap-feedback-files" }
+  ],
   "vars": {
     // Who may create a team account. Comma-separated email domains. Empty = anyone.
     "ALLOWED_EMAIL_DOMAINS": "thethunderclap.com",

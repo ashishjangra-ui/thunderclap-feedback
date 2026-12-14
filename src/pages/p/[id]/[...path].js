@@ -15,6 +15,7 @@
  */
 import { env } from 'cloudflare:workers';
 import overlaySource from '../../../scripts/overlay.js?raw';
+import h2cSource from '../../../../node_modules/html2canvas-pro/dist/html2canvas-pro.min.js?raw';
 import { origins } from '../../../lib/origins.js';
 import { normalizeSiteUrl } from '../../../lib/util.js';
 
@@ -106,6 +107,49 @@ async function proxyAsset(rest, url) {
   });
 }
 
+/*
+ * Screenshot support for the overlay (html2canvas runs inside the proxied page):
+ *  - /__h2c.js       the html2canvas library, served from this origin
+ *  - /__img?url=...  images from any public host, so cross-origin <img> and CSS
+ *                    backgrounds can be drawn on the canvas without tainting it
+ */
+const H2C = '/__h2c.js';
+const IMG = '/__img';
+const MAX_IMG = 10 * 1024 * 1024;
+
+function serveH2c() {
+  return new Response(h2cSource, {
+    headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=86400' },
+  });
+}
+
+async function proxyImage(url) {
+  let target;
+  try {
+    target = new URL(normalizeSiteUrl(url.searchParams.get('url') || ''));
+  } catch {
+    return new Response('Blocked host', { status: 403 });
+  }
+  let res;
+  try {
+    res = await fetch(target.toString(), { headers: { 'user-agent': UA, accept: 'image/*' } });
+  } catch {
+    return new Response('Upstream error', { status: 502 });
+  }
+  const type = (res.headers.get('content-type') || '').toLowerCase();
+  if (!res.ok) return new Response('Upstream error', { status: 502 });
+  if (!type.startsWith('image/')) return new Response('Not an image', { status: 415 });
+  if (Number(res.headers.get('content-length') || 0) > MAX_IMG) return new Response('Too large', { status: 413 });
+  return new Response(res.body, {
+    headers: {
+      'content-type': type,
+      'cache-control': 'public, max-age=3600',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    },
+  });
+}
+
 export async function GET({ params, request, url }) {
   const o = origins(url);
   // In isolated mode the proxy only lives on the proxy origin (and the app never serves sites).
@@ -120,6 +164,8 @@ export async function GET({ params, request, url }) {
   const prefix = `/p/${canvas.id}`;
   const rest = url.pathname.slice(prefix.length) || '/';
   if (rest.startsWith(ASSET)) return proxyAsset(rest, url);
+  if (rest === H2C) return serveH2c();
+  if (rest === IMG) return proxyImage(url);
   const target = new URL(rest + url.search, site.origin);
 
   let res;

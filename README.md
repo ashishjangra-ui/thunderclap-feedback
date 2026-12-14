@@ -76,19 +76,37 @@ production's two-origin isolation.
    npx wrangler login
    npx wrangler d1 create thunderclap-feedback
    ```
-2. Apply the schema to the remote database:
+2. Turn on R2 once in the Cloudflare dashboard (R2 Object Storage → Enable; free tier: 10 GB),
+   then create the bucket that holds screenshots and attachments:
+   ```powershell
+   npx wrangler r2 bucket create thunderclap-feedback-files
+   ```
+3. Apply the schema to the remote database:
    ```powershell
    npm run db:migrate:remote
    ```
-3. Deploy (builds once, deploys two Workers from the same code and database):
+4. Deploy (builds once, deploys two Workers from the same code and database):
    ```powershell
    npm run deploy
    ```
    - App: `https://thunderclap-feedback.ashish-jangra.workers.dev`
    - Proxy: `https://thunderclap-feedback-proxy.ashish-jangra.workers.dev` (only serves `/p/…`)
-4. Optional custom domain for the app: uncomment `routes` in `wrangler.jsonc`
+5. Optional custom domain for the app: uncomment `routes` in `wrangler.jsonc`
    (e.g. `feedback.thethunderclap.com`), set `APP_ORIGIN` to it, and run `npm run deploy:app`
    then `npm run deploy:proxy`. Keep the proxy on workers.dev.
+
+### Where data lives
+
+| What | Where |
+| --- | --- |
+| Accounts, canvases, comments, statuses, labels | D1 database `thunderclap-feedback` |
+| Screenshots and attached images / PDFs | R2 bucket `thunderclap-feedback-files`, one folder per canvas → thread |
+| File index and permissions | D1 table `attachments` (files are only served through `/api/files/:id`, which checks team login or the share link) |
+
+Screenshots are taken in the reviewer's browser when they drop a pin (html2canvas, viewport + pin),
+uploaded as WebP, and shown in the list, the comment and a full-size viewer. Attachments: PNG, JPG,
+GIF, WebP or PDF, up to 10 MB each and 10 per comment; the server checks the file bytes, not just
+the name. Deleting a comment or thread deletes its files from R2 too.
 
 ### Auto-deploy from GitHub
 

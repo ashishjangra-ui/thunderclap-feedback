@@ -16,7 +16,8 @@
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.4.9",
-    "astro": "^7.4.13"
+    "astro": "^7.4.13",
+    "html2canvas-pro": "2.6.4"
   },
   "devDependencies": {
     "wrangler": "^4.169.1"

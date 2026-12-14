@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { handler, json, readJson, now, HttpError } from '../../../lib/util.js';
 import { threadAccess, requireTeam } from '../../../lib/access.js';
 import { getThread, workflowFields, updateClause } from '../../../lib/threads.js';
+import { purgeFiles } from '../../../lib/files.js';
 
 // PATCH /api/threads/:id — any of { status, assignee_id, visibility, labels } (team only)
 export const PATCH = handler(async ({ params, request, locals }) => {
@@ -17,6 +18,7 @@ export const PATCH = handler(async ({ params, request, locals }) => {
 export const DELETE = handler(async ({ params, request, locals }) => {
   const { thread, role } = await threadAccess(env.DB, params.id, { user: locals.user, request });
   requireTeam(role);
+  await purgeFiles(env, 'thread_id = ?', [thread.id]);
   await env.DB.prepare('DELETE FROM threads WHERE id = ?').bind(thread.id).run();
   return json({ ok: true });
 });
