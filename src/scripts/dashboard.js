@@ -55,7 +55,7 @@ function render() {
         <span class="cc-actions">
           <button class="btn btn-ghost btn-sm" data-act="share" data-id="${esc(c.id)}" type="button" title="Copy client share link">Share</button>
           <button class="btn btn-ghost btn-sm" data-act="archive" data-id="${esc(c.id)}" type="button">${c.archived ? 'Restore' : 'Archive'}</button>
-          <button class="btn btn-ghost btn-sm" data-act="edit" data-id="${esc(c.id)}" type="button" aria-label="Settings">•••</button>
+          <button class="btn btn-ghost btn-sm" data-act="edit" data-id="${esc(c.id)}" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
         </span>
       </div>
     </a>`;
