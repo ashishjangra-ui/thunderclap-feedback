@@ -420,23 +420,26 @@ const STATUSES = [
   .assignee { width: 20px; height: 20px; border-radius: 50%; background: var(--text); color: var(--bg); font: 600 9px/20px var(--mono); text-align: center; }
   .guest-tag { font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--yellow); border: 1px solid currentColor; border-radius: 999px; padding: 3px 6px; flex: none; }
 
-  .sb-detail { position: absolute; inset: 0; background: var(--bg); display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; z-index: 20; }
-  .dt-head { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border-soft); }
+  .sb-detail { position: absolute; inset: 0; overflow: hidden; background: var(--bg); display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; z-index: 20; }
+  .dt-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border-soft); min-width: 0; }
+  .dt-head > .btn { flex: none; }
+  .dt-head .icon-btn { padding: 7px; color: var(--muted); }
+  .dt-head .icon-btn:hover { color: var(--red); }
   .dt-head .grow { flex: 1; min-width: 0; display: grid; }
   .dt-head .grow strong { font-size: 14px; white-space: nowrap; }
   .dt-head .grow span { font-size: 12px; color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dt-props { display: grid; grid-template-columns: 92px 1fr; gap: 8px 10px; align-items: center; padding: 12px; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
+  .dt-props { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px 10px; align-items: center; padding: 12px; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
   .dt-props > span { color: var(--muted); font-size: 12px; }
-  .dt-props .select { padding: 6px 9px; font-size: 13px; }
-  .dt-labels { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .dt-props .select { padding: 6px 9px; font-size: 13px; min-width: 0; width: 100%; }
+  .dt-labels { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
   .dt-labels .lbl { display: inline-flex; gap: 4px; align-items: center; }
   .dt-labels .lbl button { border: 0; background: none; padding: 0; color: var(--muted-2); cursor: pointer; font-size: 12px; line-height: 1; }
-  .dt-labels input { border: 1px dashed var(--border); border-radius: 999px; background: transparent; padding: 2px 8px; font-size: 12px; width: 92px; outline: none; color: var(--text); }
+  .dt-labels input { border: 1px dashed var(--border); border-radius: 999px; background: transparent; padding: 2px 8px; font-size: 12px; width: 110px; max-width: 100%; outline: none; color: var(--text); }
   .vis-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; justify-self: start; }
   .vis-toggle button { border: 0; background: none; padding: 4px 10px; border-radius: 6px; font-size: 12px; cursor: pointer; color: var(--muted); }
   .vis-toggle button.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
-  .dt-comments { overflow-y: auto; padding: 16px; display: grid; gap: 18px; align-content: start; }
-  .cm { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+  .dt-comments { overflow-y: auto; overflow-x: hidden; min-width: 0; padding: 16px; display: grid; gap: 18px; align-content: start; }
+  .cm { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
   .cm-av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text); font: 500 11px var(--mono); }
   .cm.guest .cm-av { color: var(--yellow); }
   .cm-head { display: flex; gap: 8px; align-items: center; font-size: 13px; flex-wrap: wrap; }
