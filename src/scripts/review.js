@@ -680,7 +680,7 @@ function renderDetail(fresh = false) {
         <button class="btn btn-ghost btn-sm" data-act="close" type="button" aria-label="Back">←</button>
         <span class="th-num n-${esc(t.status)}" data-num>${t.number}</span>
         <span class="grow"><strong>Comment #${t.number}</strong><span class="mono">${esc(t.page_path)} · ${BP_LABEL[t.breakpoint] || 'Desktop'}</span></span>
-        ${isTeam ? `<button class="btn btn-sm btn-primary" data-act="resolve" type="button"></button>
+        ${isTeam ? `<button class="resolve-btn" data-act="resolve" type="button"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m7.8 12.3 2.9 2.9 5.5-5.7"/></svg></button>
         <button class="btn btn-ghost btn-sm icon-btn" data-act="delete" type="button" title="Delete thread" aria-label="Delete thread"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button>` : ''}
       </div>
       <div data-props></div>
@@ -696,8 +696,12 @@ function renderDetail(fresh = false) {
   const resolve = detail.querySelector('[data-act="resolve"]');
   if (resolve) {
     const done = t.status === 'resolved';
-    resolve.textContent = done ? 'Reopen' : '✓ Resolve';
-    resolve.className = `btn btn-sm ${done ? 'btn-outline' : 'btn-primary'}`;
+    // Icon-only toggle: the label and pressed state carry the meaning for screen readers.
+    const label = done ? `Reopen comment #${t.number}` : `Resolve comment #${t.number}`;
+    resolve.classList.toggle('done', done);
+    resolve.setAttribute('aria-pressed', String(done));
+    resolve.setAttribute('aria-label', label);
+    resolve.title = done ? 'Resolved. Click to reopen' : 'Resolve';
   }
   // Keep a half-typed label while re-rendering.
   const typing = detail.querySelector('[data-addlabel]');

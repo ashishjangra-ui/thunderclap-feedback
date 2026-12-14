@@ -424,6 +424,11 @@ const STATUSES = [
   .dt-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border-soft); min-width: 0; }
   .dt-head > .btn { flex: none; }
   .dt-head .icon-btn { padding: 7px; color: var(--muted); }
+  .resolve-btn { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; transition: color .15s, background .15s; }
+  .resolve-btn:hover { color: var(--green-sea); background: var(--accent-soft); }
+  .resolve-btn.done { color: var(--green-ink); }
+  .resolve-btn.done svg circle { fill: var(--green); stroke: var(--green-sea); }
+  .resolve-btn.done:hover { background: var(--surface-2); }
   .dt-head .icon-btn:hover { color: var(--red); }
   .dt-head .grow { flex: 1; min-width: 0; display: grid; }
   .dt-head .grow strong { font-size: 14px; white-space: nowrap; }
