@@ -41,6 +41,7 @@ const prefs = loadPrefs();
 const state = {
   threads: [],
   team: [],
+  labels: [],
   path: normPath(new URL(cfg.url).pathname),
   mode: 'comment',
   bp: 'desktop',
@@ -111,8 +112,9 @@ async function uploadAll(threadId, commentId, files) {
 }
 
 async function loadThreads() {
-  const { threads } = await call(`/api/canvases/${cfg.canvasId}/threads`);
+  const { threads, labels } = await call(`/api/canvases/${cfg.canvasId}/threads`);
   state.threads = threads;
+  if (labels) state.labels = labels;
   renderAll();
 }
 async function loadTeam() {
@@ -351,6 +353,15 @@ function activeFilterCount() {
 }
 
 // ---------- list ----------
+// ---------- labels ----------
+const LABEL_COLORS = ['blue', 'gray', 'lime', 'yellow', 'lilac', 'periwinkle', 'salmon', 'mint', 'cyan', 'peach', 'pink'];
+const labelColor = (name) => (state.labels || []).find((l) => l.name.toLowerCase() === String(name).toLowerCase())?.color || 'gray';
+const ICON_X = '<svg class="ic" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+function labelChip(name, removable = false) {
+  return `<span class="lbl c-${esc(labelColor(name))}"><i class="lbl-dot"></i>${esc(name)}${removable
+    ? `<button type="button" data-unlabel="${esc(name)}" aria-label="Remove label ${esc(name)}">${ICON_X}</button>` : ''}</span>`;
+}
+
 const CLIP = '<svg class="ic-clip" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.6-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>';
 const LOCK = '<span class="ic-private" title="Private: team only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>';
 
@@ -380,7 +391,7 @@ function itemHtml(t, showPage) {
         <span>${BP_LABEL[t.breakpoint] || 'Desktop'}</span>
         ${replies > 0 ? `<span>${replies} repl${replies === 1 ? 'y' : 'ies'}</span>` : ''}
         ${t.file_count ? `<span class="th-clip" title="${t.file_count} attachment${t.file_count === 1 ? '' : 's'}">${CLIP}${t.file_count}</span>` : ''}
-        ${t.labels.map((l) => `<span class="lbl">${esc(l)}</span>`).join('')}
+        ${t.labels.map((l) => labelChip(l)).join('')}
         ${showPage ? `<span class="mono" title="${esc(t.page_path)}">${esc(t.page_path)}</span>` : ''}
       </span>
     </span>
@@ -679,6 +690,7 @@ function openThread(id, { fromPin = false } = {}) {
 
 function closeDetail() {
   if (!state.detailId && !state.activeId) return;
+  closeLabelPop();
   state.detailId = null;
   state.activeId = null;
   detail.hidden = true;
@@ -701,7 +713,7 @@ function withMentions(text) {
 
 function propsHtml(t) {
   if (!isTeam) return `<div class="dt-props"><span>Status</span><span class="st-tag"><i class="st-dot s-${esc(t.status)}"></i>${STATUS[t.status]}</span>
-    ${t.labels.length ? `<span>Labels</span><span class="dt-labels">${t.labels.map((l) => `<span class="lbl">${esc(l)}</span>`).join('')}</span>` : ''}</div>`;
+    ${t.labels.length ? `<span>Labels</span><span class="dt-labels">${t.labels.map((l) => labelChip(l)).join('')}</span>` : ''}</div>`;
   return `<div class="dt-props">
     <span>Status</span>
     <select class="select" data-prop="status">${STATUS_KEYS.map((k) => option(k, STATUS[k], t.status)).join('')}</select>
@@ -713,8 +725,8 @@ function propsHtml(t) {
       <button type="button" data-vis="private" class="${t.visibility === 'private' ? 'on' : ''}">Private</button>
     </span>
     <span>Labels</span>
-    <span class="dt-labels">${t.labels.map((l) => `<span class="lbl">${esc(l)}<button type="button" data-unlabel="${esc(l)}" aria-label="Remove label ${esc(l)}"><svg class="ic" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></span>`).join('')}
-      <input data-addlabel placeholder="+ Add label" maxlength="30" list="label-suggest" />
+    <span class="dt-labels">${t.labels.map((l) => labelChip(l, true)).join('')}
+      <button type="button" class="lbl-add" data-act="labels" aria-haspopup="dialog" aria-label="Add or remove labels"><svg class="ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${t.labels.length ? '' : '<span>Add label</span>'}</button>
     </span>
   </div>`;
 }
@@ -745,7 +757,7 @@ function renderDetail(fresh = false) {
           <span class="hint">Ctrl + Enter to send</span><button class="btn btn-primary btn-sm" type="submit">Reply</button>
         </div>
       </form>
-      <datalist id="label-suggest"></datalist>`;
+`;
   }
   const num = detail.querySelector('[data-num]');
   num.className = `th-num n-${t.status}`;
@@ -759,14 +771,8 @@ function renderDetail(fresh = false) {
     resolve.setAttribute('aria-label', label);
     resolve.title = done ? 'Resolved. Click to reopen' : 'Resolve';
   }
-  // Keep a half-typed label while re-rendering.
-  const typing = detail.querySelector('[data-addlabel]');
-  const typed = typing && document.activeElement === typing ? typing.value : null;
   detail.querySelector('[data-props]').innerHTML = propsHtml(t);
-  if (typed !== null) { const i = detail.querySelector('[data-addlabel]'); i.value = typed; i.focus(); }
-  const dl = detail.querySelector('#label-suggest');
-  if (dl) dl.innerHTML = [...new Set(['Bug', 'Copy', 'Design', 'Content', 'Dev', 'SEO', ...state.threads.flatMap((x) => x.labels)])]
-    .filter((l) => !t.labels.includes(l)).map((l) => `<option value="${esc(l)}">`).join('');
+  if (!labelPop.hidden) renderLabelPop();
 
   const shotHtml = t.screenshot ? `<figure class="dt-shot">
       <button type="button" data-view="${esc(t.screenshot.id)}" aria-label="View screenshot of comment #${t.number}">
@@ -880,6 +886,150 @@ detail.addEventListener('drop', (e) => {
   if (e.dataTransfer?.files.length) addReplyFiles(e.dataTransfer.files);
 });
 
+// ---------- label picker (search, toggle, create) ----------
+const labelPop = document.createElement('div');
+labelPop.className = 'label-pop';
+labelPop.hidden = true;
+labelPop.setAttribute('role', 'dialog');
+labelPop.setAttribute('aria-label', 'Labels');
+labelPop.innerHTML = `
+  <div class="lp-list-view">
+    <label class="lp-search"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="text" data-lp-search placeholder="Search labels…" aria-label="Search labels" autocomplete="off" maxlength="30" /></label>
+    <div class="lp-list" role="listbox" aria-multiselectable="true" aria-label="Labels"></div>
+    <button type="button" class="lp-create-btn" data-lp="new">Create a new label</button>
+  </div>
+  <form class="lp-create-view" hidden>
+    <div class="lp-create-head"><button type="button" class="lp-back" data-lp="back" aria-label="Back to labels"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button><b>New label</b></div>
+    <input class="input" data-lp-name placeholder="Label name" maxlength="30" required aria-label="Label name" />
+    <div class="lp-swatches" role="radiogroup" aria-label="Colour">${LABEL_COLORS.map((c) => `<button type="button" role="radio" class="lp-sw c-${c}" data-color="${c}" aria-label="${c}"><i class="lbl-dot"></i></button>`).join('')}</div>
+    <button type="submit" class="btn btn-primary btn-sm">Create label</button>
+  </form>`;
+document.body.appendChild(labelPop);
+const lpSearch = labelPop.querySelector('[data-lp-search]');
+const lpList = labelPop.querySelector('.lp-list');
+const lpListView = labelPop.querySelector('.lp-list-view');
+const lpCreate = labelPop.querySelector('.lp-create-view');
+const lpName = labelPop.querySelector('[data-lp-name]');
+let lpAnchor = null;
+let lpColor = 'blue';
+let lpActive = 0;
+
+function lpThread() { return state.threads.find((x) => x.id === state.detailId); }
+function lpMatches() {
+  const q = lpSearch.value.trim().toLowerCase();
+  return (state.labels || []).filter((l) => !q || l.name.toLowerCase().includes(q));
+}
+function renderLabelPop() {
+  const t = lpThread();
+  if (!t) { closeLabelPop(); return; }
+  const items = lpMatches();
+  lpActive = Math.min(lpActive, Math.max(0, items.length - 1));
+  const q = lpSearch.value.trim();
+  lpList.innerHTML = items.length
+    ? items.map((l, i) => {
+      const on = t.labels.some((x) => x.toLowerCase() === l.name.toLowerCase());
+      return `<button type="button" role="option" aria-selected="${on}" class="lp-item c-${esc(l.color)} ${i === lpActive ? 'active' : ''}" data-label="${esc(l.name)}">
+        <i class="lbl-dot"></i><span>${esc(l.name)}</span>${on ? '<svg class="ic lp-check" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>' : ''}</button>`;
+    }).join('')
+    : `<p class="lp-empty">No labels match “${esc(q)}”.</p>`;
+  labelPop.querySelector('[data-lp="new"]').textContent = q && !items.some((l) => l.name.toLowerCase() === q.toLowerCase())
+    ? `Create “${q}”` : 'Create a new label';
+}
+function placeLabelPop() {
+  if (!lpAnchor) return;
+  const r = lpAnchor.getBoundingClientRect();
+  const w = labelPop.offsetWidth, h = labelPop.offsetHeight;
+  let left = Math.min(r.left, window.innerWidth - w - 8);
+  let top = r.bottom + 6;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+  labelPop.style.left = `${Math.max(8, left)}px`;
+  labelPop.style.top = `${top}px`;
+}
+function showListView() {
+  lpCreate.hidden = true;
+  lpListView.hidden = false;
+  renderLabelPop();
+  placeLabelPop();
+  lpSearch.focus();
+}
+function openLabelPop(anchor) {
+  lpAnchor = anchor;
+  lpSearch.value = '';
+  lpActive = 0;
+  labelPop.hidden = false;
+  showListView();
+}
+function closeLabelPop(refocus = false) {
+  if (labelPop.hidden) return;
+  labelPop.hidden = true;
+  if (refocus) detail.querySelector('.lbl-add')?.focus();
+}
+function setSwatch(c) {
+  lpColor = c;
+  labelPop.querySelectorAll('.lp-sw').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.color === c)));
+}
+function showCreateView() {
+  lpListView.hidden = true;
+  lpCreate.hidden = false;
+  lpName.value = lpSearch.value.trim();
+  const used = new Set((state.labels || []).map((l) => l.color));
+  setSwatch(LABEL_COLORS.find((c) => !used.has(c)) || LABEL_COLORS[(state.labels || []).length % LABEL_COLORS.length]);
+  placeLabelPop();
+  lpName.focus();
+}
+async function toggleLabel(name) {
+  const t = lpThread();
+  if (!t) return;
+  const has = t.labels.some((x) => x.toLowerCase() === name.toLowerCase());
+  const labels = has ? t.labels.filter((x) => x.toLowerCase() !== name.toLowerCase()) : [...t.labels, name];
+  try { await patchThread(t, { labels }); } catch (err) { toast(err.message, true); }
+  renderLabelPop();
+  placeLabelPop();
+}
+labelPop.addEventListener('click', (e) => {
+  const item = e.target.closest('[data-label]');
+  const act = e.target.closest('[data-lp]')?.dataset.lp;
+  const sw = e.target.closest('[data-color]');
+  if (item) toggleLabel(item.dataset.label);
+  if (act === 'new') showCreateView();
+  if (act === 'back') showListView();
+  if (sw) setSwatch(sw.dataset.color);
+});
+lpSearch.addEventListener('input', () => { lpActive = 0; renderLabelPop(); });
+lpSearch.addEventListener('keydown', (e) => {
+  const items = lpMatches();
+  if (e.key === 'ArrowDown') { e.preventDefault(); lpActive = Math.min(items.length - 1, lpActive + 1); renderLabelPop(); lpList.querySelector('.active')?.scrollIntoView({ block: 'nearest' }); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); lpActive = Math.max(0, lpActive - 1); renderLabelPop(); lpList.querySelector('.active')?.scrollIntoView({ block: 'nearest' }); }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (items[lpActive]) toggleLabel(items[lpActive].name);
+    else if (lpSearch.value.trim()) showCreateView();
+  }
+});
+lpCreate.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = lpName.value.trim();
+  if (!name) return;
+  try {
+    const { labels } = await call('/api/labels', { method: 'POST', body: { name, color: lpColor } });
+    state.labels = labels;
+    lpSearch.value = '';
+    const t = lpThread();
+    if (t && !t.labels.some((x) => x.toLowerCase() === name.toLowerCase())) await patchThread(t, { labels: [...t.labels, name] });
+    else renderAll();
+    showListView();
+  } catch (err) { toast(err.message, true); }
+});
+labelPop.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeLabelPop(true); }
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!labelPop.hidden && !labelPop.contains(e.target) && !e.target.closest('.lbl-add')) closeLabelPop();
+}, true);
+window.addEventListener('resize', () => { if (!labelPop.hidden) placeLabelPop(); });
+detail.addEventListener('scroll', () => { if (!labelPop.hidden) placeLabelPop(); }, true);
+
 async function patchThread(t, body, message) {
   const { thread } = await call(`/api/threads/${t.id}`, { method: 'PATCH', body });
   upsert(thread);
@@ -898,6 +1048,7 @@ detail.addEventListener('click', async (e) => {
   const t = state.threads.find((x) => x.id === state.detailId);
   if (!t) return;
   if (act === 'attach') { detail.querySelector('[data-files]').click(); return; }
+  if (act === 'labels') { openLabelPop(e.target.closest('[data-act]')); return; }
   if (view) { openLightbox(t, view); return; }
   if (unfile !== undefined) {
     const [gone] = replyFiles.splice(Number(unfile), 1);
@@ -952,15 +1103,6 @@ detail.addEventListener('change', async (e) => {
   } catch (err) { toast(err.message, true); renderDetail(); }
 });
 
-async function addLabel(input) {
-  const t = state.threads.find((x) => x.id === state.detailId);
-  const label = input.value.trim();
-  if (!t || !label) return;
-  input.value = '';
-  if (t.labels.includes(label)) return;
-  try { await patchThread(t, { labels: [...t.labels, label] }); }
-  catch (err) { toast(err.message, true); }
-}
 
 detail.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -993,13 +1135,6 @@ detail.addEventListener('keydown', (e) => {
     e.preventDefault();
     e.target.form.requestSubmit();
   }
-  if (e.target.matches('[data-addlabel]') && e.key === 'Enter') {
-    e.preventDefault();
-    addLabel(e.target);
-  }
-});
-detail.addEventListener('focusout', (e) => {
-  if (e.target.matches('[data-addlabel]') && e.target.value.trim()) addLabel(e.target);
 });
 
 function renderAll() {

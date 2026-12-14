@@ -1,5 +1,6 @@
 import { HttpError, str } from './util.js';
 import { filesForCanvasStmt, filesForThreadStmt } from './files.js';
+import { ensureLabels } from './labels.js';
 
 const COMMENT_COLS = 'c.id, c.thread_id, c.author_name, c.is_guest, c.body, c.created_at, c.user_id';
 // read_at is per signed-in user (0 when there is none, i.e. guests).
@@ -89,6 +90,7 @@ export async function workflowFields(db, b) {
   if (b.labels !== undefined) {
     if (!Array.isArray(b.labels)) throw new HttpError(400, 'Labels must be a list');
     const clean = [...new Set(b.labels.map((l) => str(l, { max: 30, name: 'Label' })).filter(Boolean))].slice(0, 10);
+    await ensureLabels(db, clean);
     out.labels = JSON.stringify(clean);
   }
   return out;
