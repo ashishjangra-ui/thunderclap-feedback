@@ -25,8 +25,8 @@
     { "binding": "FILES", "bucket_name": "thunderclap-feedback-files" }
   ],
   "vars": {
-    // Who may create a team account. Comma-separated email domains. Empty = anyone.
-    "ALLOWED_EMAIL_DOMAINS": "thethunderclap.com",
+    // Who sees the team canvases is the team_members table in D1 (anyone can sign up
+    // for a private space of their own).
 
     // Origin isolation (recommended). Both hostnames point at this same Worker.
     // APP_ORIGIN   = where the team and clients open the tool.

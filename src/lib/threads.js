@@ -69,7 +69,7 @@ export async function getThread(db, id, { userId = null } = {}) {
 }
 
 /** Validates the team-editable workflow fields. Returns only the keys that were sent. */
-export async function workflowFields(db, b) {
+export async function workflowFields(db, b, canvas) {
   const out = {};
   if (b.status !== undefined) {
     if (!STATUSES.includes(b.status)) throw new HttpError(400, 'Invalid status');
@@ -82,7 +82,10 @@ export async function workflowFields(db, b) {
   if (b.assignee_id !== undefined) {
     if (b.assignee_id === null || b.assignee_id === '') out.assignee_id = null;
     else {
-      const u = await db.prepare('SELECT u.id FROM users u JOIN team_members m ON m.email = lower(u.email) WHERE u.id = ?').bind(String(b.assignee_id)).first();
+      const id = String(b.assignee_id);
+      const u = canvas.team
+        ? await db.prepare('SELECT u.id FROM users u JOIN team_members m ON m.email = lower(u.email) WHERE u.id = ?').bind(id).first()
+        : (id === canvas.created_by ? { id } : null);
       if (!u) throw new HttpError(400, 'Unknown team member');
       out.assignee_id = u.id;
     }
@@ -90,7 +93,8 @@ export async function workflowFields(db, b) {
   if (b.labels !== undefined) {
     if (!Array.isArray(b.labels)) throw new HttpError(400, 'Labels must be a list');
     const clean = [...new Set(b.labels.map((l) => str(l, { max: 30, name: 'Label' })).filter(Boolean))].slice(0, 10);
-    await ensureLabels(db, clean);
+    // Only team canvases add to the shared label list; personal ones keep their labels to themselves.
+    if (canvas.team) await ensureLabels(db, clean);
     out.labels = JSON.stringify(clean);
   }
   return out;

@@ -1022,7 +1022,7 @@ function renderLabelPop() {
       return `<div class="lp-row ${i === lpActive ? 'active' : ''}">
         <button type="button" role="option" aria-selected="${on}" class="lp-item c-${esc(l.color)}" data-label="${esc(l.name)}">
           <i class="lbl-dot"></i><span>${esc(l.name)}</span>${on ? '<svg class="ic lp-check" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>' : ''}</button>
-        <button type="button" class="lp-edit" data-edit="${esc(l.name)}" aria-label="Edit label ${esc(l.name)}" title="Rename, recolour or delete">${ICON_EDIT}</button>
+        ${cfg.editLabels ? `<button type="button" class="lp-edit" data-edit="${esc(l.name)}" aria-label="Edit label ${esc(l.name)}" title="Rename, recolour or delete">${ICON_EDIT}</button>` : ''}
       </div>`;
     }).join('')
     : `<p class="lp-empty">No labels match “${esc(q)}”.</p>`;

@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { handler, json, readJson, str, randomId, now, HttpError } from '../../../lib/util.js';
-import { hashPassword, createSession, setSessionCookie, isTeamEmail, NOT_INVITED } from '../../../lib/auth.js';
+import { hashPassword, createSession, setSessionCookie } from '../../../lib/auth.js';
 
 export const POST = handler(async ({ request, cookies, url }) => {
   const body = await readJson(request);
@@ -12,14 +12,8 @@ export const POST = handler(async ({ request, cookies, url }) => {
   if (password.length < 8) throw new HttpError(400, 'Password must be at least 8 characters');
   if (password.length > 200) throw new HttpError(400, 'Password is too long');
 
-  const allowed = String(env.ALLOWED_EMAIL_DOMAINS || '')
-    .split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
-  if (allowed.length && !allowed.includes(email.split('@')[1])) {
-    throw new HttpError(403, 'Sign-up is limited to team email addresses');
-  }
-
-  if (!(await isTeamEmail(env.DB, email))) throw new HttpError(403, NOT_INVITED);
-
+  // Anyone can sign up. People on team_members get the shared team canvases;
+  // everyone else gets a private space with only the canvases they create.
   const exists = await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first();
   if (exists) throw new HttpError(409, 'An account with that email already exists');
 

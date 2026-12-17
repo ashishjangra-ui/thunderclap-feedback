@@ -28,7 +28,7 @@ export const POST = handler(async ({ params, request, locals }) => {
     await purgeFiles(env, `thread_id IN (SELECT id FROM threads WHERE ${scope})`, [canvas.id, idList]);
     stmts.push(env.DB.prepare(`DELETE FROM threads WHERE ${scope}`).bind(canvas.id, idList));
   } else {
-    const fields = await workflowFields(env.DB, b);
+    const fields = await workflowFields(env.DB, b, canvas);
     if (Object.keys(fields).length) {
       const { sql, vals } = updateClause(fields, t);
       stmts.push(env.DB.prepare(`UPDATE threads SET ${sql} WHERE ${scope}`).bind(...vals, canvas.id, idList));

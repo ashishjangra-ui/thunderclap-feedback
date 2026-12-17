@@ -30,13 +30,6 @@ export async function verifyPassword(password, stored) {
   return diff === 0;
 }
 
-/** True if this email is on the team invite list. */
-export async function isTeamEmail(db, email) {
-  return !!(await db.prepare('SELECT 1 FROM team_members WHERE email = ?').bind(String(email || '').toLowerCase()).first());
-}
-
-export const NOT_INVITED = "This email isn't on the Thunderclap team list. Ask the person who runs the tool to invite you.";
-
 export async function sha256(text) {
   const d = await crypto.subtle.digest('SHA-256', enc.encode(text));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -54,13 +47,14 @@ export async function createSession(db, userId) {
 export async function getSessionUser(db, token) {
   if (!token || token.length > 100) return null;
   const row = await db.prepare(
-    `SELECT u.id, u.email, u.name, s.expires_at FROM sessions s
+    `SELECT u.id, u.email, u.name, s.expires_at, (m.email IS NOT NULL) AS team FROM sessions s
      JOIN users u ON u.id = s.user_id
-     JOIN team_members m ON m.email = lower(u.email)
+     LEFT JOIN team_members m ON m.email = lower(u.email)
      WHERE s.id = ?`
   ).bind(await sha256(token)).first();
   if (!row || row.expires_at < now()) return null;
-  return { id: row.id, email: row.email, name: row.name };
+  // team: on team_members → sees every team canvas. Otherwise only their own canvases.
+  return { id: row.id, email: row.email, name: row.name, team: !!row.team };
 }
 
 export async function deleteSession(db, token) {

@@ -8,6 +8,21 @@ export async function listLabels(db) {
   return results;
 }
 
+/** Labels for a personal account: whatever they've used on their own canvases (grey, not shared). */
+export async function personalLabels(db, userId, extra = []) {
+  const { results } = await db.prepare(
+    `SELECT DISTINCT j.value AS name FROM threads t JOIN canvases c ON c.id = t.canvas_id, json_each(t.labels) j
+     WHERE c.created_by = ? AND c.team = 0`
+  ).bind(userId).all();
+  const names = [...new Set([...results.map((r) => r.name), ...extra])];
+  return names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((name) => ({ name, color: 'gray' }));
+}
+
+/** The label list a canvas should show. */
+export async function labelsForCanvas(db, canvas) {
+  return canvas.team ? listLabels(db) : personalLabels(db, canvas.created_by);
+}
+
 export function cleanLabelName(v) {
   const name = str(v, { max: 30, name: 'Label' });
   if (!name) throw new HttpError(400, 'Label name is required');

@@ -6,9 +6,9 @@ import { purgeFiles } from '../../../lib/files.js';
 
 // PATCH /api/threads/:id — any of { status, assignee_id, visibility, labels } (team only)
 export const PATCH = handler(async ({ params, request, locals }) => {
-  const { thread, role } = await threadAccess(env.DB, params.id, { user: locals.user, request });
+  const { thread, role, canvas } = await threadAccess(env.DB, params.id, { user: locals.user, request });
   requireTeam(role);
-  const fields = await workflowFields(env.DB, await readJson(request));
+  const fields = await workflowFields(env.DB, await readJson(request), canvas);
   if (!Object.keys(fields).length) throw new HttpError(400, 'Nothing to update');
   const { sql, vals } = updateClause(fields, now());
   await env.DB.prepare(`UPDATE threads SET ${sql} WHERE id = ?`).bind(...vals, thread.id).run();
@@ -16,7 +16,7 @@ export const PATCH = handler(async ({ params, request, locals }) => {
 });
 
 export const DELETE = handler(async ({ params, request, locals }) => {
-  const { thread, role } = await threadAccess(env.DB, params.id, { user: locals.user, request });
+  const { thread, role, canvas } = await threadAccess(env.DB, params.id, { user: locals.user, request });
   requireTeam(role);
   await purgeFiles(env, 'thread_id = ?', [thread.id]);
   await env.DB.prepare('DELETE FROM threads WHERE id = ?').bind(thread.id).run();

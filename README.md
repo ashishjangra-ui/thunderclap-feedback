@@ -114,16 +114,21 @@ uploaded as WebP, and shown in the list, the comment and a full-size viewer. Att
 GIF, WebP or PDF, up to 10 MB each and 10 per comment; the server checks the file bytes, not just
 the name. Deleting a comment or thread deletes its files from R2 too.
 
-### Team access (invite list)
+### Team access
 
-Only emails in the `team_members` table can sign up, log in, or use any app page or API.
-Removing an email locks that person out at once, even if they're already signed in.
-Clients never need to be listed: they use the canvas share link.
+Anyone can sign up. What they see depends on the `team_members` table:
+
+- **On the list:** the shared team workspace. Every team canvas, the team people pickers, shared labels.
+- **Not on the list:** a private workspace with only the canvases they create themselves. They can't
+  see or open team canvases (those return 404), and the team doesn't see theirs.
+- **Clients** never need an account: they use the canvas share link.
+
+Removing an email takes away team access at once, even for someone already signed in.
 
 ```bash
-# add someone (lowercase email), then they sign up at /signup
+# give someone team access (lowercase email)
 npx wrangler d1 execute DB --remote --command "INSERT INTO team_members (email, created_at) VALUES ('name@thethunderclap.com', 0)"
-# remove someone
+# take it away
 npx wrangler d1 execute DB --remote --command "DELETE FROM team_members WHERE email = 'name@thethunderclap.com'"
 ```
 

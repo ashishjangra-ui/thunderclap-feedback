@@ -35,6 +35,8 @@ const config = {
   shareEnabled: !!canvas.share_enabled,
   archived: !!canvas.archived,
   user: user ? { id: user.id, name: user.name } : null,
+  // Shared label names/colours are the team's; personal canvases just use plain grey labels.
+  editLabels: role === 'team' && !!canvas.team,
 };
 const STATUSES = [
   ['open', 'Active'],

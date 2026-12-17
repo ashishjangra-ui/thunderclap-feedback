@@ -2,13 +2,14 @@
 import { env } from 'cloudflare:workers';
 import Base from '../../layouts/Base.astro';
 import Review from '../../components/Review.astro';
+import { ownsCanvas } from '../../lib/access.js';
 
 const token = String(Astro.params.token || '');
 const canvas = token.length <= 64
   ? await env.DB.prepare('SELECT * FROM canvases WHERE share_token = ? AND share_enabled = 1 AND archived = 0').bind(token).first()
   : null;
 // Signed-in team members opening a client link get the full team controls.
-const role = Astro.locals.user ? 'team' : 'guest';
+const role = canvas && ownsCanvas(Astro.locals.user, canvas) ? 'team' : 'guest';
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 ---
 {canvas ? (

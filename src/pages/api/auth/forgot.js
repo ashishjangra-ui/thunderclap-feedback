@@ -15,9 +15,7 @@ export const POST = handler(async ({ request, url }) => {
   }
   const b = await readJson(request);
   const email = str(b.email, { required: true, max: 200, name: 'Email' }).toLowerCase();
-  const user = await env.DB.prepare(
-    'SELECT u.id, u.name, u.email FROM users u JOIN team_members m ON m.email = lower(u.email) WHERE u.email = ?'
-  ).bind(email).first();
+  const user = await env.DB.prepare('SELECT id, name, email FROM users WHERE email = ?').bind(email).first();
   if (user) {
     const t = now();
     // At most one email a minute per account.

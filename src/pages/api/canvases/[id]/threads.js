@@ -2,14 +2,14 @@ import { env } from 'cloudflare:workers';
 import { handler, json, readJson, str, num, randomId, now, normPath, HttpError } from '../../../../lib/util.js';
 import { canvasAccess, viewer } from '../../../../lib/access.js';
 import { listThreads, getThread } from '../../../../lib/threads.js';
-import { listLabels } from '../../../../lib/labels.js';
+import { labelsForCanvas } from '../../../../lib/labels.js';
 
 const BREAKPOINTS = new Set(['desktop', 'tablet', 'mobile']);
 
 // GET /api/canvases/:id/threads — all threads + comments (team or share-link guest).
 export const GET = handler(async ({ params, request, locals }) => {
   const { canvas, role } = await canvasAccess(env.DB, params.id, { user: locals.user, request });
-  const [threads, labels] = await Promise.all([listThreads(env.DB, canvas.id, viewer(role, locals.user)), listLabels(env.DB)]);
+  const [threads, labels] = await Promise.all([listThreads(env.DB, canvas.id, viewer(role, locals.user)), labelsForCanvas(env.DB, canvas)]);
   return json({ threads, labels });
 });
 

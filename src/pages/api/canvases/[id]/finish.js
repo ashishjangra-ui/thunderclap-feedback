@@ -35,7 +35,9 @@ export const POST = handler(async ({ params, request, url }) => {
   ).bind(id, canvas.id, name, email, message, comments.length, since, t).run();
 
   // Tell the team (if email is set up). Failure never blocks the client.
-  const { results: team } = await env.DB.prepare('SELECT u.email FROM users u JOIN team_members m ON m.email = lower(u.email)').all();
+  const { results: team } = canvas.team
+    ? await env.DB.prepare('SELECT u.email FROM users u JOIN team_members m ON m.email = lower(u.email)').all()
+    : await env.DB.prepare('SELECT email FROM users WHERE id = ?').bind(canvas.created_by).all();
   const appOrigin = env.APP_ORIGIN || url.origin;
   const rows = comments.slice(0, 50).map((c) => `<tr><td style="padding:8px 0;border-top:1px solid #e2e7e5;font-size:14px;line-height:1.5">
       <b>#${c.number}</b> <span style="color:#86969d">${escHtml(c.page_path)}</span><br>

@@ -2,9 +2,10 @@
 import { env } from 'cloudflare:workers';
 import Base from '../../../layouts/Base.astro';
 import Review from '../../../components/Review.astro';
+import { ownsCanvas } from '../../../lib/access.js';
 
 const canvas = await env.DB.prepare('SELECT * FROM canvases WHERE id = ?').bind(Astro.params.id).first();
-if (!canvas) return new Response('Canvas not found', { status: 404 });
+if (!canvas || !ownsCanvas(Astro.locals.user, canvas)) return new Response('Canvas not found', { status: 404 });
 ---
 <Base title={canvas.name} bodyClass="review-page" noindex>
   <Review canvas={canvas} role="team" />

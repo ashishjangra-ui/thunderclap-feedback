@@ -1,14 +1,16 @@
 ---
 import Base from '../../layouts/Base.astro';
 import AppHeader from '../../components/AppHeader.astro';
+const team = !!Astro.locals.user?.team;
 ---
 <Base title="Canvases" noindex>
   <AppHeader />
   <main class="container dash">
     <div class="dash-head">
       <div>
-        <span class="eyebrow">Workspace</span>
+        <span class="eyebrow">{team ? 'Team workspace' : 'Your workspace'}</span>
         <h1>Canvases</h1>
+        {!team && <p class="muted">Only you can see these. Share a canvas's link to get feedback on it.</p>}
       </div>
       <button class="btn btn-primary" id="new-btn" type="button">+ New canvas</button>
     </div>
