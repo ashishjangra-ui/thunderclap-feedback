@@ -82,7 +82,7 @@ export async function workflowFields(db, b) {
   if (b.assignee_id !== undefined) {
     if (b.assignee_id === null || b.assignee_id === '') out.assignee_id = null;
     else {
-      const u = await db.prepare('SELECT id FROM users WHERE id = ?').bind(String(b.assignee_id)).first();
+      const u = await db.prepare('SELECT u.id FROM users u JOIN team_members m ON m.email = lower(u.email) WHERE u.id = ?').bind(String(b.assignee_id)).first();
       if (!u) throw new HttpError(400, 'Unknown team member');
       out.assignee_id = u.id;
     }

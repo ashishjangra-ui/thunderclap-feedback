@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { handler, json, readJson, str, HttpError } from '../../../lib/util.js';
-import { verifyPassword, createSession, setSessionCookie } from '../../../lib/auth.js';
+import { verifyPassword, createSession, setSessionCookie, isTeamEmail, NOT_INVITED } from '../../../lib/auth.js';
 
 export const POST = handler(async ({ request, cookies, url }) => {
   const body = await readJson(request);
@@ -11,6 +11,9 @@ export const POST = handler(async ({ request, cookies, url }) => {
   if (!user || !(await verifyPassword(password, user.pass_hash))) {
     throw new HttpError(401, 'Email or password is incorrect');
   }
+
+  // Right password but no longer (or never) on the team list.
+  if (!(await isTeamEmail(env.DB, user.email))) throw new HttpError(403, NOT_INVITED);
 
   const { token, expires } = await createSession(env.DB, user.id);
   setSessionCookie(cookies, url, token, expires);

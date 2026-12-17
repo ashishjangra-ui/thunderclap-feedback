@@ -114,6 +114,21 @@ uploaded as WebP, and shown in the list, the comment and a full-size viewer. Att
 GIF, WebP or PDF, up to 10 MB each and 10 per comment; the server checks the file bytes, not just
 the name. Deleting a comment or thread deletes its files from R2 too.
 
+### Team access (invite list)
+
+Only emails in the `team_members` table can sign up, log in, or use any app page or API.
+Removing an email locks that person out at once, even if they're already signed in.
+Clients never need to be listed: they use the canvas share link.
+
+```bash
+# add someone (lowercase email), then they sign up at /signup
+npx wrangler d1 execute DB --remote --command "INSERT INTO team_members (email, created_at) VALUES ('name@thethunderclap.com', 0)"
+# remove someone
+npx wrangler d1 execute DB --remote --command "DELETE FROM team_members WHERE email = 'name@thethunderclap.com'"
+```
+
+The Ideas board has its own list, `idea_members`, managed the same way.
+
 ### Email (password reset + "Finish review" summaries)
 
 Email goes through [Resend](https://resend.com). Verify a sending domain there, create an API key, then:
