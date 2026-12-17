@@ -4,7 +4,7 @@ const STATUS = [
   ['new', 'New'],
   ['planned', 'Planned'],
   ['in_progress', 'In progress'],
-  ['shipped', 'Shipped'],
+  ['shipped', 'Published'],
   ['declined', "Won't do"],
 ];
 const OPEN = new Set(['new', 'planned', 'in_progress']);
@@ -41,7 +41,7 @@ function render() {
       ? b.created_at - a.created_at
       : b.voters.length - a.voters.length || b.created_at - a.created_at);
   if (!shown.length) {
-    list.innerHTML = `<li class="idea-empty">${filter === 'shipped' ? 'Nothing shipped yet.' : 'No ideas here yet. Post the first one.'}</li>`;
+    list.innerHTML = `<li class="idea-empty">${filter === 'shipped' ? 'Nothing published yet.' : 'No ideas here yet. Post the first one.'}</li>`;
     return;
   }
   list.innerHTML = shown.map((i) => {
