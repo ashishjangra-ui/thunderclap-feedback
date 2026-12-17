@@ -1,0 +1,111 @@
+---
+import { env } from 'cloudflare:workers';
+import Base from '../../layouts/Base.astro';
+import AppHeader from '../../components/AppHeader.astro';
+import { isIdeaMember } from '../../lib/ideas.js';
+const member = await isIdeaMember(env.DB, Astro.locals.user);
+if (!member) Astro.response.status = 403;
+---
+<Base title="Ideas" noindex>
+  <AppHeader />
+  <main class="container ideas">
+    {member ? (
+      <>
+        <div class="ideas-head">
+          <div>
+            <span class="eyebrow">Make the tool better</span>
+            <h1>Ideas</h1>
+            <p class="muted">Suggest a feature or vote for the ones you want. One vote per person; click again to take it back.</p>
+          </div>
+          <button class="btn btn-primary" id="new-idea" type="button">+ New idea</button>
+        </div>
+
+        <div class="ideas-bar">
+          <div class="tabs" role="tablist" aria-label="Filter ideas">
+            <button class="tab active" data-filter="open" type="button" role="tab" aria-selected="true">Open</button>
+            <button class="tab" data-filter="shipped" type="button" role="tab" aria-selected="false">Shipped</button>
+            <button class="tab" data-filter="all" type="button" role="tab" aria-selected="false">All</button>
+          </div>
+          <div class="sort" role="group" aria-label="Sort">
+            <button class="tab active" data-sort="votes" type="button">Most votes</button>
+            <button class="tab" data-sort="new" type="button">Newest</button>
+          </div>
+        </div>
+
+        <ul class="idea-list" id="idea-list" aria-live="polite">
+          <li class="skeleton card"></li><li class="skeleton card"></li><li class="skeleton card"></li>
+        </ul>
+      </>
+    ) : (
+      <div class="card locked">
+        <span class="eyebrow">Ideas board</span>
+        <h1>You're not on the ideas board yet</h1>
+        <p class="muted">Only invited team members can see and vote on ideas. Ask the person who runs the tool to add your email.</p>
+        <a class="btn btn-outline" href="/app">Back to canvases</a>
+      </div>
+    )}
+  </main>
+
+  {member && (
+    <dialog class="modal" id="idea-dialog">
+      <form class="modal-body" id="idea-form" novalidate>
+        <span class="eyebrow" id="idea-eyebrow">New idea</span>
+        <label class="field"><span>Title</span><input class="input" name="title" required maxlength="120" placeholder="e.g. Activity feed across canvases" autocomplete="off" /></label>
+        <label class="field"><span>Details (optional)</span><textarea class="textarea" name="details" maxlength="2000" rows="4" placeholder="What should it do, and why?"></textarea></label>
+        <p class="form-error" id="idea-error" role="alert"></p>
+        <div class="modal-actions">
+          <button class="btn btn-danger" type="button" id="idea-delete" hidden>Delete</button>
+          <span style="flex:1"></span>
+          <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+          <button class="btn btn-primary" type="submit" id="idea-save">Post idea</button>
+        </div>
+      </form>
+    </dialog>
+  )}
+</Base>
+
+{member && <script src="../../scripts/ideas.js"></script>}
+
+<style>
+  .ideas { padding: 40px 0 80px; display: grid; gap: 24px; max-width: 860px; }
+  .ideas-head { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; }
+  .ideas-head h1 { font-size: clamp(36px, 5vw, 56px); margin: 12px 0 8px; }
+  .ideas-bar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .tabs, .sort { display: inline-flex; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; }
+  .tab { border: 0; background: transparent; color: var(--muted); padding: 8px 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 500; }
+  .tab.active { background: var(--surface-2); color: var(--text); }
+  .idea-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .skeleton { height: 96px; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .5; } }
+  .locked { padding: 40px 32px; display: grid; gap: 14px; justify-items: start; }
+  .locked h1 { font-size: 30px; }
+</style>
+
+<style is:global>
+  .idea { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; padding: 18px 20px; align-items: start; }
+  .vote-btn { display: grid; justify-items: center; gap: 2px; width: 60px; padding: 10px 0 8px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); cursor: pointer; font: inherit; transition: border-color .15s, background .15s, color .15s; }
+  .vote-btn:hover { border-color: var(--green); color: var(--text); }
+  .vote-btn b { font: 600 18px/1 var(--mono); color: var(--text); }
+  .vote-btn small { font: 500 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+  .vote-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .vote-btn[aria-pressed="true"] b { color: var(--accent); }
+  .vote-btn:disabled { opacity: .6; cursor: progress; }
+  .idea-main { display: grid; gap: 8px; min-width: 0; }
+  .idea-top { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+  .idea-top h3 { font-size: 18px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .idea-details { margin: 0; color: var(--text-2, var(--muted)); font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .idea-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted-2); }
+  .status-sel { font: 500 12px var(--mono); border-radius: 999px; padding: 5px 26px 5px 10px; border: 1px solid var(--border); background-color: var(--surface-2); color: var(--text); cursor: pointer; }
+  .status-sel.s-planned { background-color: color-mix(in srgb, #3b82f6 14%, transparent); }
+  .status-sel.s-in_progress { background-color: color-mix(in srgb, #f59e0b 16%, transparent); }
+  .status-sel.s-shipped { background-color: var(--accent-soft); color: var(--accent); }
+  .status-sel.s-declined { opacity: .7; }
+  .voters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .voter { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text); background: var(--surface-2); border-radius: 999px; padding: 3px 9px 3px 3px; }
+  .voter i { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: var(--green-ink); font: 600 9px var(--mono); font-style: normal; }
+  .voter.me { outline: 1px solid var(--accent); }
+  .idea-edit { border: 0; background: transparent; color: var(--muted-2); cursor: pointer; padding: 4px; border-radius: 6px; display: grid; }
+  .idea-edit:hover { color: var(--text); background: var(--surface-2); }
+  .idea-empty { color: var(--muted); padding: 24px 4px; }
+  @media (max-width: 560px) { .idea { padding: 14px; gap: 12px; } .vote-btn { width: 52px; } }
+</style>

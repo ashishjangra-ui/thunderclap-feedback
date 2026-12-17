@@ -1,9 +1,21 @@
 ---
+import { env } from 'cloudflare:workers';
 import ThemeSwitch from './ThemeSwitch.astro';
+import { isIdeaMember } from '../lib/ideas.js';
 const user = Astro.locals.user;
+const showIdeas = await isIdeaMember(env.DB, user);
+const path = Astro.url.pathname;
 ---
 <header class="app-header">
-  <a class="brand" href="/app"><img src="/logo.svg" alt="Thunderclap" width="205" height="21" /><span class="tag">Feedback</span></a>
+  <div class="hd-left">
+    <a class="brand" href="/app"><img src="/logo.svg" alt="Thunderclap" width="205" height="21" /><span class="tag">Feedback</span></a>
+    {user && (
+      <nav class="app-nav" aria-label="Main">
+        <a href="/app" aria-current={path === '/app' ? 'page' : undefined}>Canvases</a>
+        {showIdeas && <a href="/app/ideas" aria-current={path.startsWith('/app/ideas') ? 'page' : undefined}>Ideas</a>}
+      </nav>
+    )}
+  </div>
   {user && (
     <div class="who">
       <ThemeSwitch />
@@ -22,8 +34,13 @@ const user = Astro.locals.user;
 </script>
 
 <style>
+  .hd-left { display: flex; align-items: center; gap: 24px; min-width: 0; }
+  .app-nav { display: flex; gap: 4px; }
+  .app-nav a { text-decoration: none; color: var(--muted); font-size: 14px; font-weight: 500; padding: 7px 12px; border-radius: 999px; }
+  .app-nav a:hover { color: var(--text); background: var(--surface-2); }
+  .app-nav a[aria-current="page"] { color: var(--text); background: var(--surface-2); }
   .who { display: flex; align-items: center; gap: 10px; }
   .avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: var(--green-ink); font-size: 12px; font-weight: 500; }
   .who-name { font-size: 14px; color: var(--muted); }
-  @media (max-width: 560px) { .who-name { display: none; } }
+  @media (max-width: 560px) { .who-name { display: none; } .hd-left { gap: 10px; } .brand .tag { display: none; } }
 </style>
