@@ -1,0 +1,9 @@
+---
+import Base from '../layouts/Base.astro';
+import AuthForm from '../components/AuthForm.astro';
+// Keep the token out of referrers and logs of any page this one links to.
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+---
+<Base title="Choose a new password" noindex>
+  <AuthForm mode="reset" />
+</Base>

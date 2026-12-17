@@ -20,7 +20,12 @@ export const POST = handler(async ({ params, request, locals }) => {
   const b = await readJson(request);
   const a = b.anchor || {};
 
-  const text = str(b.body, { required: true, max: 5000, name: 'Comment' });
+  // A text change suggestion carries the original copy and the proposed copy; its note is optional.
+  const tc = b.text_change && typeof b.text_change === 'object' ? b.text_change : null;
+  const original = tc ? str(tc.original, { required: true, max: 5000, name: 'Original text' }) : null;
+  const suggested = tc ? str(tc.suggested, { max: 5000, name: 'Suggested text' }) : null;
+  if (tc && suggested === original) throw new HttpError(400, 'The suggested text is the same as the original');
+  const text = tc ? (str(b.body, { max: 5000, name: 'Comment' }) || '') : str(b.body, { required: true, max: 5000, name: 'Comment' });
   const docX = num(a.doc_x), docY = num(a.doc_y);
   if (docX === null || docY === null) throw new HttpError(400, 'Missing pin position');
 
@@ -43,12 +48,13 @@ export const POST = handler(async ({ params, request, locals }) => {
   // Number is assigned inside the INSERT so concurrent pins don't collide in practice.
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO threads (id, canvas_id, number, page_path, selector, x_pct, y_pct, doc_x, doc_y, viewport_w, breakpoint, status, visibility, created_at, updated_at)
-       VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM threads WHERE canvas_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`
+      `INSERT INTO threads (id, canvas_id, number, page_path, selector, x_pct, y_pct, doc_x, doc_y, viewport_w, breakpoint, status, visibility, kind, original_text, suggested_text, created_at, updated_at)
+       VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM threads WHERE canvas_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`
     ).bind(
       threadId, canvas.id, canvas.id, normPath(a.page_path),
       str(a.selector, { max: 2000 }) || null, clamp(num(a.x_pct)), clamp(num(a.y_pct)),
-      docX, docY, Math.round(num(a.viewport_w, 0)) || null, breakpoint, visibility, t, t
+      docX, docY, Math.round(num(a.viewport_w, 0)) || null, breakpoint, visibility,
+      tc ? 'text' : 'comment', original, tc ? (suggested || '') : null, t, t
     ),
     env.DB.prepare(
       `INSERT INTO comments (id, thread_id, user_id, author_name, author_email, is_guest, body, created_at)

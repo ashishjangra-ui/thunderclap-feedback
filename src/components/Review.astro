@@ -75,7 +75,9 @@ const STATUSES = [
       <button class="btn btn-ghost btn-sm" id="reload-btn" type="button" title="Reload page" aria-label="Reload page"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg></button>
       <a class="btn btn-ghost btn-sm hide-sm" id="open-btn" href={canvas.url} target="_blank" rel="noopener">Open site <svg class="ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
       <ThemeSwitch />
+      {isTeam && <button class="btn btn-outline btn-sm" id="reviews-btn" type="button" hidden>Client reviews <span class="pill-count" id="reviews-count"></span></button>}
       {isTeam && <button class="btn btn-primary btn-sm" id="share-btn" type="button">Share</button>}
+      {!isTeam && <button class="btn btn-primary btn-sm" id="finish-btn" type="button">Finish review</button>}
     </div>
   </header>
 
@@ -239,7 +241,7 @@ const STATUSES = [
           <span class="mono">Loading {site.hostname}…</span>
         </div>
       </div>
-      <div class="mode-hint" id="mode-hint">Click anywhere on the page to leave a comment · <kbd>C</kbd> toggles</div>
+      <div class="mode-hint" id="mode-hint">Click to comment, or select text to suggest a change · <kbd>C</kbd> toggles</div>
     </section>
   </div>
 </div>
@@ -258,6 +260,40 @@ const STATUSES = [
     </div>
   </form>
 </dialog>
+
+{!isTeam && (
+  <dialog class="modal" id="finish-dialog">
+    <form class="modal-body" id="finish-form" novalidate>
+      <div data-step="ask">
+        <span class="eyebrow">Finish review</span>
+        <h2>Send your feedback to the team?</h2>
+        <p class="muted" id="finish-summary"></p>
+        <label class="field"><span>Message for the team (optional)</span><textarea class="textarea" name="message" maxlength="2000" rows="3" placeholder="Anything else they should know?"></textarea></label>
+        <p class="form-error" id="finish-error" role="alert"></p>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" type="button" data-close>Keep reviewing</button>
+          <button class="btn btn-primary" type="submit">Finish review</button>
+        </div>
+      </div>
+      <div data-step="done" hidden>
+        <span class="eyebrow">Sent</span>
+        <h2>Thanks, your review is with the team.</h2>
+        <p class="muted" id="finish-done-text">They've been notified. You can keep adding comments any time and finish again later.</p>
+        <div class="modal-actions"><button class="btn btn-primary" type="button" data-close>Done</button></div>
+      </div>
+    </form>
+  </dialog>
+)}
+
+{isTeam && (
+  <dialog class="modal modal-wide" id="reviews-dialog">
+    <div class="modal-body">
+      <div class="rd-head"><div><span class="eyebrow">Client reviews</span><h2>Finished reviews</h2></div>
+        <button class="btn btn-ghost btn-sm" type="button" data-close aria-label="Close"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+      <div id="reviews-list" class="rd-list"></div>
+    </div>
+  </dialog>
+)}
 
 {isTeam && (
   <dialog class="modal" id="share-dialog">
@@ -500,6 +536,54 @@ const STATUSES = [
   .cm-del:hover { color: var(--red); }
   .cm-body { font-size: 14px; color: var(--text-2); white-space: pre-wrap; word-break: break-word; margin-top: 4px; }
   .cm-body .mention { color: var(--accent); font-weight: 600; }
+  /* finish review */
+  #finish-form [data-step] { display: grid; gap: 16px; }
+  #finish-form [data-step][hidden] { display: none; }
+  .pill-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--purple, #6d3fc4); color: #fff; font: 600 11px var(--mono); }
+  .pill-count:empty { display: none; }
+  #reviews-btn[hidden], #finish-btn[hidden] { display: none; }
+  #finish-btn.sent { background: var(--surface-2); color: var(--accent); border-color: var(--border); }
+  .modal-wide { width: min(640px, 94vw); }
+  .rd-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .rd-list { display: grid; gap: 12px; max-height: min(62vh, 560px); overflow-y: auto; margin-top: 8px; }
+  .rd-round { border: 1px solid var(--border-soft); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
+  .rd-round.new { border-color: color-mix(in srgb, var(--purple, #6d3fc4) 45%, transparent); background: color-mix(in srgb, var(--purple, #6d3fc4) 5%, transparent); }
+  .rd-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+  .rd-meta b { font-weight: 600; }
+  .rd-meta time { color: var(--muted-2); font-size: 12px; }
+  .rd-meta .grow { flex: 1; }
+  .rd-new { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--purple, #6d3fc4); }
+  .rd-msg { margin: 0; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 0 8px 8px 0; font-size: 14px; white-space: pre-wrap; }
+  .rd-items { display: grid; gap: 4px; }
+  .rd-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; text-align: left; border: 0; background: transparent; padding: 6px 8px; border-radius: 8px; cursor: pointer; color: var(--text); font-size: 13.5px; }
+  .rd-item:hover { background: var(--surface-2); }
+  .rd-item span:last-child { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .rd-item small { color: var(--muted-2); font-family: var(--mono); }
+  .rd-empty { color: var(--muted); padding: 20px 4px; }
+  /* text change suggestions */
+  .th-item .th-diff del { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: fit-content; max-width: 100%; }
+  .th-diff del { color: var(--red); text-decoration: line-through; background: color-mix(in srgb, var(--red) 10%, transparent); border-radius: 3px; padding: 0 2px; }
+  .th-diff ins { color: var(--accent); text-decoration: none; background: var(--accent-soft); border-radius: 3px; padding: 0 2px; font-weight: 500; }
+  .tc-tag { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); font-weight: 600; white-space: nowrap; }
+  .tc-diff { border: 1px solid var(--border-soft); border-radius: 10px; display: grid; }
+  .tc-diff > :first-child { border-radius: 9px 9px 0 0; }
+  .tc-diff > :last-child { border-radius: 0 0 9px 9px; }
+  .tc-diff-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; font-size: 13px; color: var(--accent); border-bottom: 1px solid var(--border-soft); }
+  .tc-diff-head b { color: var(--text); margin-right: auto; }
+  .tc-diff-head .btn { padding: 4px 10px; font-size: 12px; }
+  .tc-old, .tc-new { padding: 8px 12px; display: grid; gap: 3px; }
+  .tc-old { background: color-mix(in srgb, var(--red) 8%, transparent); }
+  .tc-new { background: var(--accent-soft); border-top: 1px solid var(--border-soft); }
+  .tc-old small, .tc-new small { font: 500 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); }
+  .tc-old p, .tc-new p { margin: 0; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+  .tc-old p { text-decoration: line-through; color: var(--text-2); }
+  .tc-new p { color: var(--text); font-weight: 500; }
+  /* @mention autocomplete */
+  .mention-pop { position: fixed; z-index: 70; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.16); padding: 4px; display: grid; max-height: 240px; overflow-y: auto; }
+  .mention-pop[hidden] { display: none; }
+  .mention-pop button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text); text-align: left; padding: 6px 8px; border-radius: 6px; font-size: 13.5px; cursor: pointer; }
+  .mention-pop button.on, .mention-pop button:hover { background: var(--surface-2); }
+  .mp-av { width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 600 10px var(--mono); display: grid; place-items: center; flex: none; }
   /* attachments + screenshots */
   .th-item.has-thumb { grid-template-columns: auto minmax(0, 1fr) auto; }
   .selecting .th-item { grid-template-columns: auto auto minmax(0, 1fr); }

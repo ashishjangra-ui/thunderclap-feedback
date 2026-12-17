@@ -156,6 +156,7 @@ p { margin: 0; }
   background: var(--surface-2); color: var(--muted);
 }
 .badge-green { background: var(--accent-soft); color: var(--accent); }
+.badge-review { background: color-mix(in srgb, var(--purple, #8b5cf6) 16%, transparent); color: var(--purple, #6d3fc4); font-weight: 600; }
 
 dialog.modal {
   border: 1px solid var(--border); border-radius: 16px; padding: 0;

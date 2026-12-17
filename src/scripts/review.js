@@ -115,6 +115,7 @@ async function loadThreads() {
   const { threads, labels } = await call(`/api/canvases/${cfg.canvasId}/threads`);
   state.threads = threads;
   if (labels) state.labels = labels;
+  if (state.ready) toFrame({ type: 'tc:people', names: mentionNames() });
   renderAll();
 }
 async function loadTeam() {
@@ -122,6 +123,7 @@ async function loadTeam() {
   const { team } = await call('/api/team');
   state.team = team;
   renderFilterOptions();
+  if (state.ready) toFrame({ type: 'tc:people', names: mentionNames() });
 }
 
 function upsert(thread) {
@@ -208,6 +210,7 @@ window.addEventListener('message', async (e) => {
       pathLabel.title = d.title || '';
       loading.hidden = true;
       toFrame({ type: 'tc:mode', mode: state.mode });
+      toFrame({ type: 'tc:people', names: mentionNames() });
       syncPins();
       renderList();
       if (state.pendingFocus) {
@@ -221,7 +224,7 @@ window.addEventListener('message', async (e) => {
       openThread(d.id, { fromPin: true });
       break;
     case 'tc:submit':
-      createThread(d.anchor, d.body, Array.isArray(d.files) ? d.files : []);
+      createThread(d.anchor, d.body, Array.isArray(d.files) ? d.files : [], d.textChange || null);
       break;
     case 'tc:screenshot':
       if (d.threadId && d.blob instanceof Blob) {
@@ -252,7 +255,7 @@ frame.addEventListener('load', () => {
 });
 
 // ---------- creating ----------
-async function createThread(anchor, body, files = []) {
+async function createThread(anchor, body, files = [], textChange = null) {
   if (cfg.archived) {
     toFrame({ type: 'tc:draft-error', message: 'This canvas is archived.' });
     return;
@@ -265,7 +268,7 @@ async function createThread(anchor, body, files = []) {
   try {
     const { thread } = await call(`/api/canvases/${cfg.canvasId}/threads`, {
       method: 'POST',
-      body: { anchor, body, breakpoint: state.bp, ...author },
+      body: { anchor, body, breakpoint: state.bp, ...author, ...(textChange ? { text_change: textChange } : {}) },
     });
     upsert(thread);
     toFrame({ type: 'tc:draft-done', threadId: thread.id });
@@ -273,7 +276,7 @@ async function createThread(anchor, body, files = []) {
     state.activeId = thread.id;
     renderAll();
     list.querySelector(`[data-id="${CSS.escape(thread.id)}"]`)?.scrollIntoView({ block: 'nearest' });
-    toast(`Comment #${thread.number} posted`);
+    toast(textChange ? `Text change #${thread.number} suggested` : `Comment #${thread.number} posted`);
     if (files.length) {
       const latest = await uploadAll(thread.id, thread.comments[0]?.id, files);
       if (latest) { upsert(latest); renderAll(); }
@@ -304,7 +307,7 @@ function baseFilter(t, { ignorePageOnly = false } = {}) {
   if (state.pageOnly && !ignorePageOnly && t.page_path !== state.path) return false;
   if (state.search) {
     const q = state.search;
-    const hay = `#${t.number} ${t.page_path} ${t.labels.join(' ')} ${t.comments.map((c) => `${c.author_name} ${c.body}`).join(' ')}`.toLowerCase();
+    const hay = `#${t.number} ${t.page_path} ${t.labels.join(' ')} ${t.original_text || ''} ${t.suggested_text || ''} ${t.comments.map((c) => `${c.author_name} ${c.body}`).join(' ')}`.toLowerCase();
     if (!hay.includes(q)) return false;
   }
   if (f.unread !== f.read) { if (f.unread !== isUnread(t)) return false; }
@@ -362,6 +365,7 @@ function labelChip(name, removable = false) {
     ? `<button type="button" data-unlabel="${esc(name)}" aria-label="Remove label ${esc(name)}">${ICON_X}</button>` : ''}</span>`;
 }
 
+const PEN = '<svg class="ic-clip" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 const CLIP = '<svg class="ic-clip" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.6-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>';
 const LOCK = '<span class="ic-private" title="Private: team only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>';
 
@@ -385,9 +389,12 @@ function itemHtml(t, showPage) {
         <time title="${esc(new Date(t.created_at).toLocaleString())}">${shortDate(t.created_at)}</time>
         <span class="end">${t.visibility === 'private' ? LOCK : ''}${t.assignee_name ? `<span class="assignee" title="Assigned to ${esc(t.assignee_name)}">${esc(initials(t.assignee_name))}</span>` : ''}</span>
       </span>
-      <span class="th-body">${esc(first.body || '')}</span>
+      ${t.kind === 'text'
+        ? `<span class="th-body th-diff"><del>${esc(t.original_text || '')}</del> <ins>${t.suggested_text ? esc(t.suggested_text) : '<i>remove</i>'}</ins></span>`
+        : `<span class="th-body">${esc(first.body || '')}</span>`}
       <span class="th-sub">
         <span class="st-tag"><i class="st-dot s-${esc(t.status)}"></i>${STATUS[t.status] || t.status}</span>
+        ${t.kind === 'text' ? `<span class="tc-tag">${PEN}Text change</span>` : ''}
         <span>${BP_LABEL[t.breakpoint] || 'Desktop'}</span>
         ${replies > 0 ? `<span>${replies} repl${replies === 1 ? 'y' : 'ies'}</span>` : ''}
         ${t.file_count ? `<span class="th-clip" title="${t.file_count} attachment${t.file_count === 1 ? '' : 's'}">${CLIP}${t.file_count}</span>` : ''}
@@ -699,6 +706,78 @@ function closeDetail() {
   renderList();
 }
 
+function mentionNames() {
+  const names = [...state.team.map((u) => u.name), ...state.threads.flatMap((t) => t.comments.map((c) => c.author_name))];
+  return [...new Set(names.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
+// ---------- @mention autocomplete (reply box) ----------
+const mentionBox = document.createElement('div');
+mentionBox.className = 'mention-pop';
+mentionBox.hidden = true;
+mentionBox.setAttribute('role', 'listbox');
+mentionBox.setAttribute('aria-label', 'Mention someone');
+document.body.appendChild(mentionBox);
+const mention = { input: null, items: [], index: 0, start: -1 };
+function mentionQuery(input) {
+  const pos = input.selectionStart;
+  const m = /(^|\s)@([^@\n]{0,30})$/.exec(input.value.slice(0, pos));
+  return m ? { start: pos - m[2].length - 1, q: m[2].toLowerCase() } : null;
+}
+function hideMentionBox() { mentionBox.hidden = true; mention.items = []; mention.input = null; }
+function showMentionBox(input) {
+  const mq = mentionQuery(input);
+  const names = mentionNames().filter((n) => n !== cfg.user?.name);
+  const items = mq ? names.filter((n) => n.toLowerCase().startsWith(mq.q) || n.toLowerCase().includes(' ' + mq.q)).slice(0, 6) : [];
+  if (!mq || !items.length || (items.length === 1 && items[0].toLowerCase() === mq.q)) { hideMentionBox(); return; }
+  mention.input = input;
+  mention.items = items;
+  mention.start = mq.start;
+  mention.index = Math.min(mention.index, items.length - 1);
+  mentionBox.innerHTML = items.map((n, i) => `<button type="button" role="option" aria-selected="${i === mention.index}" class="${i === mention.index ? 'on' : ''}" data-mi="${i}"><span class="mp-av">${esc(initials(n))}</span>${esc(n)}</button>`).join('');
+  const r = input.getBoundingClientRect();
+  mentionBox.hidden = false;
+  const h = mentionBox.offsetHeight;
+  mentionBox.style.left = `${r.left}px`;
+  mentionBox.style.width = `${Math.min(280, r.width)}px`;
+  mentionBox.style.top = `${Math.max(8, r.top - h - 6)}px`;
+}
+function pickMentionName(i) {
+  const input = mention.input;
+  const name = mention.items[i];
+  if (!input || !name) return;
+  const pos = input.selectionStart;
+  input.value = input.value.slice(0, mention.start) + '@' + name + ' ' + input.value.slice(pos);
+  const caret = mention.start + name.length + 2;
+  input.setSelectionRange(caret, caret);
+  hideMentionBox();
+  input.focus();
+}
+mentionBox.addEventListener('mousedown', (e) => {
+  const b = e.target.closest('[data-mi]');
+  if (b) { e.preventDefault(); pickMentionName(Number(b.dataset.mi)); }
+});
+document.addEventListener('input', (e) => {
+  if (e.target.matches?.('.dt-reply textarea')) { mention.index = 0; showMentionBox(e.target); }
+});
+document.addEventListener('keydown', (e) => {
+  if (mentionBox.hidden || e.target !== mention.input) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    mention.index = (mention.index + (e.key === 'ArrowDown' ? 1 : -1) + mention.items.length) % mention.items.length;
+    showMentionBox(e.target);
+  } else if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || e.key === 'Tab') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    pickMentionName(mention.index);
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    hideMentionBox();
+  }
+}, true);
+document.addEventListener('focusout', (e) => { if (e.target === mention.input) setTimeout(hideMentionBox, 150); });
+
 function withMentions(text) {
   // Highlight @Name for known people (escaped first, so this is safe HTML).
   const names = [...new Set([...state.team.map((u) => u.name), ...state.threads.flatMap((t) => t.comments.map((c) => c.author_name))])]
@@ -778,13 +857,18 @@ function renderDetail(fresh = false) {
       <button type="button" data-view="${esc(t.screenshot.id)}" aria-label="View screenshot of comment #${t.number}">
         <img src="${esc(fileUrl(t.screenshot))}" alt="Screenshot of the page where comment #${t.number} was left" decoding="async" /></button>
       <figcaption>Screenshot · ${esc(t.page_path)}</figcaption></figure>` : '';
-  detail.querySelector('.dt-comments').innerHTML = shotHtml + t.comments.map((c) => `
+  const diffHtml = t.kind === 'text' ? `<section class="tc-diff" aria-label="Suggested text change">
+      <div class="tc-diff-head">${PEN}<b>Text change</b><button type="button" class="btn btn-ghost btn-sm" data-copy-text>Copy new text</button></div>
+      <div class="tc-old"><small>Original</small><p>${esc(t.original_text || '')}</p></div>
+      <div class="tc-new"><small>Suggested</small><p>${t.suggested_text ? esc(t.suggested_text) : '<i>Remove this text</i>'}</p></div>
+    </section>` : '';
+  detail.querySelector('.dt-comments').innerHTML = diffHtml + shotHtml + t.comments.map((c) => `
     <div class="cm ${c.is_guest ? 'guest' : ''}">
       <span class="cm-av">${esc(initials(c.author_name))}</span>
       <div>
         <div class="cm-head"><b>${esc(c.author_name)}</b>${c.is_guest ? '<span class="guest-tag">Client</span>' : ''}<time datetime="${new Date(c.created_at).toISOString()}" title="${new Date(c.created_at).toLocaleString()}">${timeAgo(c.created_at)}</time>
           ${isTeam ? `<button class="cm-del" data-del="${esc(c.id)}" type="button">Delete</button>` : ''}</div>
-        <div class="cm-body">${withMentions(c.body)}</div>
+        ${c.body ? `<div class="cm-body">${withMentions(c.body)}</div>` : ''}
         ${filesHtml(c.files || [])}
       </div>
     </div>`).join('');
@@ -1099,6 +1183,7 @@ detail.addEventListener('click', async (e) => {
   const t = state.threads.find((x) => x.id === state.detailId);
   if (!t) return;
   if (act === 'attach') { detail.querySelector('[data-files]').click(); return; }
+  if (e.target.closest('[data-copy-text]')) { copyText(t.suggested_text || ''); toast('New text copied'); return; }
   if (act === 'labels') { openLabelPop(e.target.closest('[data-act]')); return; }
   if (view) { openLightbox(t, view); return; }
   if (unfile !== undefined) {
@@ -1281,3 +1366,115 @@ setInterval(() => {
   if (document.hidden || state.selecting) return;
   loadThreads().catch(() => {});
 }, 20000);
+
+// ---------- finish review (client) ----------
+if (!isTeam) {
+  const btn = $('finish-btn');
+  const dlg = $('finish-dialog');
+  const form = $('finish-form');
+  const ask = form.querySelector('[data-step="ask"]');
+  const done = form.querySelector('[data-step="done"]');
+  const SENT_KEY = `tc_finished_${cfg.canvasId}`;
+  const lastSent = () => { try { return Number(localStorage.getItem(SENT_KEY)) || 0; } catch { return 0; } };
+  const myComments = (name, since) => state.threads.flatMap((t) => t.comments)
+    .filter((c) => c.is_guest && c.author_name?.toLowerCase() === name.toLowerCase() && c.created_at > since);
+  const syncBtn = () => {
+    const g = getGuest();
+    const pending = g?.name ? myComments(g.name, lastSent()).length : 0;
+    const sent = lastSent() > 0 && pending === 0;
+    btn.classList.toggle('sent', sent);
+    btn.textContent = sent ? 'Review sent' : 'Finish review';
+  };
+  btn.addEventListener('click', async () => {
+    const g = await askGuest();
+    if (!g) return;
+    const n = myComments(g.name, lastSent()).length;
+    ask.hidden = false;
+    done.hidden = true;
+    $('finish-error').textContent = '';
+    form.querySelector('[type=submit]').disabled = n === 0;
+    $('finish-summary').textContent = n
+      ? `You've left ${n} comment${n === 1 ? '' : 's'}${lastSent() ? ' since your last review' : ''}. The team will get one summary of them.`
+      : 'You haven\'t left any new comments yet. Switch to Comment mode and click on the page to add one.';
+    dlg.showModal();
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const g = getGuest();
+    if (!g?.name) return;
+    const submit = form.querySelector('[type=submit]');
+    submit.disabled = true;
+    try {
+      const { round } = await call(`/api/canvases/${cfg.canvasId}/finish`, {
+        method: 'POST',
+        body: { author_name: g.name, author_email: g.email || '', message: form.message.value.trim() },
+      });
+      try { localStorage.setItem(SENT_KEY, String(round.created_at)); } catch { /* private mode */ }
+      form.message.value = '';
+      ask.hidden = true;
+      done.hidden = false;
+      syncBtn();
+    } catch (err) {
+      $('finish-error').textContent = err.message;
+    }
+    submit.disabled = false;
+  });
+  syncBtn();
+  setInterval(syncBtn, 5000);
+}
+
+// ---------- finished reviews (team) ----------
+if (isTeam) {
+  const btn = $('reviews-btn');
+  const dlg = $('reviews-dialog');
+  const box = $('reviews-list');
+  let rounds = [];
+  const render = () => {
+    const unseen = rounds.filter((r) => !r.seen_at).length;
+    btn.hidden = rounds.length === 0;
+    $('reviews-count').textContent = unseen ? String(unseen) : '';
+    btn.title = unseen ? `${unseen} new finished review${unseen === 1 ? '' : 's'}` : 'Finished client reviews';
+    box.innerHTML = rounds.length ? rounds.map((r) => `
+      <article class="rd-round ${r.seen_at ? '' : 'new'}">
+        <div class="rd-meta">
+          <span class="cm-av">${esc(initials(r.guest_name))}</span>
+          <b>${esc(r.guest_name)}</b><span class="guest-tag">Client</span>
+          <span>${r.comment_count} comment${r.comment_count === 1 ? '' : 's'}</span>
+          <time title="${esc(new Date(r.created_at).toLocaleString())}">${timeAgo(r.created_at)}</time>
+          <span class="grow"></span>
+          ${r.seen_at ? '' : `<span class="rd-new">New</span><button class="btn btn-ghost btn-sm" type="button" data-seen="${esc(r.id)}">Mark as seen</button>`}
+        </div>
+        ${r.message ? `<p class="rd-msg">${esc(r.message)}</p>` : ''}
+        <div class="rd-items">${r.comments.map((c) => `
+          <button class="rd-item" type="button" data-goto="${esc(c.thread_id)}">
+            <span class="th-num n-${esc(c.status)}">${c.number}</span>
+            <span>${c.kind === 'text' && c.original_text && c.body === '' ? `<span class="th-diff"><del>${esc(c.original_text)}</del> <ins>${esc(c.suggested_text || 'remove')}</ins></span>` : esc(c.body)} <small>${esc(c.page_path)}</small></span>
+          </button>`).join('') || '<p class="rd-empty">These comments were deleted.</p>'}</div>
+      </article>`).join('') : '<p class="rd-empty">No finished reviews yet. When a client clicks “Finish review” on the share link, it shows up here.</p>';
+  };
+  const load = async () => {
+    try { ({ rounds } = await call(`/api/canvases/${cfg.canvasId}/rounds`)); render(); } catch { /* offline */ }
+  };
+  btn.addEventListener('click', () => { render(); dlg.showModal(); });
+  box.addEventListener('click', async (e) => {
+    const seen = e.target.closest('[data-seen]')?.dataset.seen;
+    const go = e.target.closest('[data-goto]')?.dataset.goto;
+    if (seen) {
+      try {
+        await call(`/api/rounds/${seen}`, { method: 'PATCH', body: { seen: true } });
+        const r = rounds.find((x) => x.id === seen);
+        if (r) r.seen_at = Date.now();
+        render();
+      } catch (err) { toast(err.message, true); }
+    }
+    if (go) {
+      dlg.close();
+      if (state.threads.some((t) => t.id === go)) openThread(go);
+      else toast('That comment is hidden by your filters or was deleted', true);
+    }
+  });
+  load().then(() => {
+    if (new URLSearchParams(location.search).get('round') && rounds.length) dlg.showModal();
+  });
+  setInterval(load, 60000);
+}

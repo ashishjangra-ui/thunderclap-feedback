@@ -75,10 +75,21 @@
     '.f img{width:100%;height:100%;object-fit:cover}' +
     '.f button{position:absolute;top:2px;right:2px;width:16px;height:16px;border:0;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;padding:0;cursor:pointer;display:grid;place-items:center}' +
     '.card.drop{outline:2px dashed #abe5b1;outline-offset:-4px}' +
+    '.tc[hidden]{display:none}.tc{display:grid;gap:6px;margin-bottom:8px}' +
+    '.tc small{font:500 10px/1 "DM Mono",ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#86969d}' +
+    '.orig{max-height:84px;overflow:auto;background:rgba(246,84,67,.12);border:1px solid rgba(246,84,67,.35);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.45;color:#f3b7b0;text-decoration:line-through;white-space:pre-wrap;word-break:break-word}' +
+    'textarea.sug{min-height:70px;background:rgba(171,229,177,.08);border-color:rgba(171,229,177,.45)}' +
+    '.mention-list{position:absolute;left:12px;right:12px;background:#0f1518;border:1px solid #283b43;border-radius:8px;padding:4px;max-height:180px;overflow:auto;z-index:2}' +
+    '.mention-list[hidden]{display:none}' +
+    '.mention-list button{display:block;width:100%;text-align:left;border:0;background:transparent;color:#fafafa;padding:6px 8px;border-radius:6px;font-size:13px;cursor:pointer}' +
+    '.mention-list button.on,.mention-list button:hover{background:#283b43}' +
     '</style>' +
     '<div class="hl"></div><div class="pins"></div>' +
     '<div class="card" hidden><label>New comment</label>' +
-    '<textarea placeholder="Leave your feedback…" maxlength="5000"></textarea>' +
+    '<div class="tc" hidden><small>Original</small><div class="orig"></div><small>Your suggestion</small>' +
+    '<textarea class="sug" maxlength="5000" aria-label="Suggested text"></textarea><small>Note</small></div>' +
+    '<textarea class="note" placeholder="Leave your feedback…" maxlength="5000"></textarea>' +
+    '<div class="mention-list" hidden role="listbox"></div>' +
     '<div class="files"></div>' +
     '<input type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" hidden>' +
     '<div class="err" hidden></div>' +
@@ -88,7 +99,15 @@
   var hl = root.querySelector('.hl');
   var pinLayer = root.querySelector('.pins');
   var card = root.querySelector('.card');
-  var textarea = card.querySelector('textarea');
+  var textarea = card.querySelector('textarea.note');
+  var cardLabel = card.querySelector('label');
+  var tcBox = card.querySelector('.tc');
+  var origBox = card.querySelector('.orig');
+  var sugArea = card.querySelector('textarea.sug');
+  var mentionList = card.querySelector('.mention-list');
+  var textChange = null; // {original} while drafting a text change
+  var ignoreClick = false;
+  var people = [];       // names for @mention autocomplete (sent by the review UI)
   var errBox = card.querySelector('.err');
   var postBtn = card.querySelector('[data-a="post"]');
   var filesBox = card.querySelector('.files');
@@ -311,16 +330,56 @@
     mode = m === 'comment' ? 'comment' : 'browse';
     document.documentElement.style.cursor = mode === 'comment' ? 'crosshair' : '';
     if (mode !== 'comment') { hl.style.display = 'none'; }
+    // In Comment mode links and images must not start a drag, so their text can be selected.
+    var noDrag = document.getElementById('tc-nodrag');
+    if (mode === 'comment' && !noDrag) {
+      noDrag = document.createElement('style');
+      noDrag.id = 'tc-nodrag';
+      noDrag.textContent = 'a,img,[draggable="true"]{-webkit-user-drag:none!important}';
+      (document.head || document.documentElement).appendChild(noDrag);
+    } else if (mode !== 'comment' && noDrag) noDrag.remove();
   }
 
   function isOurs(e) { return e.target === host || (e.composedPath && e.composedPath().indexOf(host) !== -1); }
 
+  function selectedText() {
+    var sel = window.getSelection && window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    var t = String(sel.toString()).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    return t ? { text: t.slice(0, 5000), range: sel.getRangeAt(0) } : null;
+  }
   function block(e) {
-    if (mode !== 'comment' || isOurs(e)) return;
+    // Presses inside our UI never reach the site: focus traps would cancel them (no focus, no typing).
+    if (isOurs(e)) {
+      if (e.type === 'mousedown' || e.type === 'pointerdown' || e.type === 'touchstart') e.stopImmediatePropagation();
+      return;
+    }
+    if (mode !== 'comment') return;
+    // Let the browser start a text selection, but keep the site's own handlers out of it.
+    if (e.type === 'mousedown' || e.type === 'pointerdown') {
+      if (e.button !== 0) e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (e.type === 'mouseup') {
+      e.stopImmediatePropagation();
+      var picked = selectedText();
+      // A selection replaces an open draft only if nothing has been typed in it yet.
+      if (picked && (!draft || (!textarea.value.trim() && !files.length && !textChange))) {
+        ignoreClick = true;
+        if (draft) clearDraft(true);
+        startTextDraft(picked);
+      }
+      return;
+    }
     e.preventDefault();
     e.stopImmediatePropagation();
   }
-  ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'dblclick', 'auxclick', 'contextmenu', 'submit', 'touchstart', 'touchend']
+  // Sites with focus traps (cookie banners, modals) would pull focus out of our comment box.
+  ['focusin', 'focusout', 'focus', 'blur'].forEach(function (t) {
+    window.addEventListener(t, function (e) { if (isOurs(e)) e.stopImmediatePropagation(); }, true);
+  });
+  ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'dblclick', 'auxclick', 'contextmenu', 'submit', 'touchstart', 'touchend', 'dragstart']
     .forEach(function (t) { window.addEventListener(t, block, { capture: true, passive: false }); });
 
   window.addEventListener('mousemove', function (e) {
@@ -340,14 +399,33 @@
     if (mode === 'comment') {
       e.preventDefault();
       e.stopImmediatePropagation();
+      if (ignoreClick) { ignoreClick = false; return; }
       startDraft(e.clientX, e.clientY);
       return;
     }
     handleLink(e);
   }, true);
 
-  function startDraft(cx, cy) {
-    var el = document.elementFromPoint(cx, cy) || document.body;
+  function startTextDraft(picked) {
+    var rects = picked.range.getClientRects();
+    var last = rects.length ? rects[rects.length - 1] : picked.range.getBoundingClientRect();
+    var node = picked.range.commonAncestorContainer;
+    var el = node.nodeType === 1 ? node : node.parentElement;
+    textChange = { original: picked.text };
+    startDraft(Math.min(window.innerWidth - 4, last.right), last.top + 2, el || document.body);
+  }
+
+  function setTextMode(on) {
+    tcBox.hidden = !on;
+    cardLabel.textContent = on ? 'Suggest a text change' : 'New comment';
+    textarea.placeholder = on ? 'Why the change? (optional)' : 'Leave your feedback…';
+    textarea.style.minHeight = on ? '46px' : '';
+    if (on) { origBox.textContent = textChange.original; sugArea.value = textChange.original; }
+  }
+
+  function startDraft(cx, cy, forcedEl) {
+    if (!forcedEl) textChange = null;
+    var el = forcedEl || document.elementFromPoint(cx, cy) || document.body;
     var r = el.getBoundingClientRect();
     draft = {
       page_path: pagePath(),
@@ -360,10 +438,12 @@
     };
     hl.style.display = 'none';
     draftEl.style.display = 'block';
+    setTextMode(!!textChange);
     card.hidden = false;
     errBox.hidden = true;
     tick(true);
-    textarea.focus();
+    if (textChange) { sugArea.focus(); sugArea.setSelectionRange(sugArea.value.length, sugArea.value.length); }
+    else textarea.focus();
     // Wait a frame so the hover outline is gone, then grab the screenshot in the background.
     shot = new Promise(function (res) { requestAnimationFrame(function () { res(capture(cx, cy)); }); });
     post({ type: 'tc:drafting', drafting: true });
@@ -375,6 +455,10 @@
     postBtn.disabled = false;
     postBtn.textContent = 'Post';
     textarea.value = '';
+    sugArea.value = '';
+    textChange = null;
+    hideMentions();
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
     clearFiles();
     shot = null;
     draftEl.style.display = 'none';
@@ -385,12 +469,17 @@
   function submit() {
     var body = textarea.value.trim();
     if (!draft || sending) return;
-    if (!body) { textarea.focus(); return; }
+    var change = null;
+    if (textChange) {
+      var sug = sugArea.value.replace(/\s+$/, '').replace(/^\s+/, '');
+      if (sug === textChange.original) { showErr('Edit the text in “Your suggestion” first.'); sugArea.focus(); return; }
+      change = { original: textChange.original, suggested: sug };
+    } else if (!body) { textarea.focus(); return; }
     sending = true;
     postBtn.disabled = true;
     postBtn.textContent = 'Posting…';
     errBox.hidden = true;
-    post({ type: 'tc:submit', anchor: draft, body: body, files: files.map(function (f) { return f.file; }) });
+    post({ type: 'tc:submit', anchor: draft, body: body, textChange: change, files: files.map(function (f) { return f.file; }) });
   }
 
   card.addEventListener('click', function (e) {
@@ -400,11 +489,69 @@
     if (a.dataset.a === 'attach') fileInput.click();
     if (a.dataset.a === 'post') submit();
   });
-  textarea.addEventListener('keydown', function (e) {
+  function onKey(e) {
+    e.stopPropagation();
+    if (mentionKey(e)) return;
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
+    if (e.key === 'Escape') clearDraft();
+  }
+  textarea.addEventListener('keydown', onKey);
+  sugArea.addEventListener('keydown', function (e) {
     e.stopPropagation();
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
     if (e.key === 'Escape') clearDraft();
   });
+
+  // ---------- @mention autocomplete in the note ----------
+  var mItems = [], mIndex = 0, mStart = -1;
+  function hideMentions() { mentionList.hidden = true; mItems = []; mStart = -1; }
+  function mentionQuery() {
+    var pos = textarea.selectionStart, before = textarea.value.slice(0, pos);
+    var m = /(^|\s)@([^@\n]{0,30})$/.exec(before);
+    return m ? { start: pos - m[2].length - 1, q: m[2].toLowerCase() } : null;
+  }
+  function renderMentions() {
+    var mq = mentionQuery();
+    if (!mq || !people.length) return hideMentions();
+    mItems = people.filter(function (n) { return n.toLowerCase().indexOf(mq.q) === 0 || n.toLowerCase().indexOf(' ' + mq.q) > 0; }).slice(0, 6);
+    if (!mItems.length || (mItems.length === 1 && mItems[0].toLowerCase() === mq.q)) return hideMentions();
+    mStart = mq.start;
+    mIndex = Math.min(mIndex, mItems.length - 1);
+    mentionList.textContent = '';
+    mItems.forEach(function (n, i) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = '@' + n; b.className = i === mIndex ? 'on' : '';
+      b.addEventListener('click', function (ev) { ev.preventDefault(); pickMention(i); });
+      mentionList.appendChild(b);
+    });
+    mentionList.style.top = (textarea.offsetTop + textarea.offsetHeight + 4) + 'px';
+    mentionList.hidden = false;
+  }
+  function pickMention(i) {
+    var name = mItems[i];
+    if (!name || mStart < 0) return;
+    var pos = textarea.selectionStart;
+    textarea.value = textarea.value.slice(0, mStart) + '@' + name + ' ' + textarea.value.slice(pos);
+    var caret = mStart + name.length + 2;
+    textarea.setSelectionRange(caret, caret);
+    hideMentions();
+    textarea.focus();
+  }
+  function mentionKey(e) {
+    if (mentionList.hidden) return false;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      mIndex = (mIndex + (e.key === 'ArrowDown' ? 1 : -1) + mItems.length) % mItems.length;
+      renderMentions();
+      return true;
+    }
+    if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || e.key === 'Tab') { e.preventDefault(); pickMention(mIndex); return true; }
+    if (e.key === 'Escape') { e.preventDefault(); hideMentions(); return true; }
+    return false;
+  }
+  textarea.addEventListener('input', function () { mIndex = 0; renderMentions(); });
+  // (blur never reaches us — it's shielded from the site above — so close the list on other clicks)
+  card.addEventListener('click', function (e) { if (e.target !== textarea && !mentionList.contains(e.target)) hideMentions(); });
 
   // Keyboard shortcuts are handled by the review UI; forward them when the page has focus.
   window.addEventListener('keydown', function (e) {
@@ -450,6 +597,7 @@
     var d = e.data || {};
     switch (d.type) {
       case 'tc:mode': setMode(d.mode); break;
+      case 'tc:people': people = Array.isArray(d.names) ? d.names.filter(function (n) { return typeof n === 'string'; }).slice(0, 200) : []; break;
       case 'tc:pins': pins = d.pins || []; activeId = d.activeId || null; renderPins(); break;
       case 'tc:active': activeId = d.id || null; tick(true); break;
       case 'tc:focus': focusPin(d.id); break;

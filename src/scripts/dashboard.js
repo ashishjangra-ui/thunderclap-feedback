@@ -48,6 +48,7 @@ function render() {
       <div class="cc-stats">
         <span class="badge badge-green">${c.open_count} open</span>
         <span class="badge">${c.resolved_count} resolved</span>
+        ${c.new_reviews ? `<span class="badge badge-review" title="A client finished their review">${c.new_reviews} review${c.new_reviews === 1 ? '' : 's'} finished</span>` : ''}
         ${c.share_enabled ? '' : '<span class="badge">Sharing off</span>'}
       </div>
       <div class="cc-foot">

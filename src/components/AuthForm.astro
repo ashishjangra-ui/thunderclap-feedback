@@ -1,7 +1,13 @@
 ---
-interface Props { mode: 'login' | 'signup' }
+interface Props { mode: 'login' | 'signup' | 'forgot' | 'reset' }
 const { mode } = Astro.props;
 const isSignup = mode === 'signup';
+const COPY = {
+  login: { eyebrow: 'Welcome back', title: 'Log in', button: 'Log in' },
+  signup: { eyebrow: 'Team account', title: 'Create your account', button: 'Create account' },
+  forgot: { eyebrow: 'Forgot password', title: 'Reset your password', button: 'Send reset link' },
+  reset: { eyebrow: 'Almost done', title: 'Choose a new password', button: 'Save and log in' },
+}[mode];
 import ThemeSwitch from './ThemeSwitch.astro';
 ---
 <main class="auth">
@@ -9,18 +15,30 @@ import ThemeSwitch from './ThemeSwitch.astro';
   <a class="brand" href="/"><img src="/logo.svg" alt="Thunderclap" width="205" height="21" /><span class="tag">Feedback</span></a>
   <form class="card auth-card" id="auth-form" data-mode={mode} novalidate>
     <div class="auth-head">
-      <span class="eyebrow">{isSignup ? 'Team account' : 'Welcome back'}</span>
-      <h1>{isSignup ? 'Create your account' : 'Log in'}</h1>
+      <span class="eyebrow">{COPY.eyebrow}</span>
+      <h1>{COPY.title}</h1>
+      {mode === 'forgot' && <p class="muted">Enter your work email and we'll send you a link to choose a new password.</p>}
     </div>
     {isSignup && (
       <label class="field"><span>Name</span><input class="input" name="name" autocomplete="name" required maxlength="80" /></label>
     )}
-    <label class="field"><span>Work email</span><input class="input" name="email" type="email" autocomplete="email" required /></label>
-    <label class="field"><span>Password</span><input class="input" name="password" type="password" autocomplete={isSignup ? 'new-password' : 'current-password'} required minlength={isSignup ? 8 : undefined} /></label>
+    {mode !== 'reset' && (
+      <label class="field"><span>Work email</span><input class="input" name="email" type="email" autocomplete="email" required /></label>
+    )}
+    {mode !== 'forgot' && (
+      <label class="field">
+        <span class="field-row"><span>{mode === 'reset' ? 'New password' : 'Password'}</span>{mode === 'login' && <a class="forgot" href="/forgot">Forgot password?</a>}</span>
+        <input class="input" name="password" type="password" autocomplete={mode === 'login' ? 'current-password' : 'new-password'} required minlength={mode === 'login' ? undefined : 8} />
+        {mode !== 'login' && <small class="muted hint">At least 8 characters.</small>}
+      </label>
+    )}
     <p class="form-error" id="auth-error" role="alert"></p>
-    <button class="btn btn-primary btn-lg" type="submit">{isSignup ? 'Create account' : 'Log in'}</button>
+    <p class="form-ok" id="auth-ok" role="status" hidden></p>
+    <button class="btn btn-primary btn-lg" type="submit">{COPY.button}</button>
     <p class="muted switch">
-      {isSignup ? <>Already have an account? <a href="/login">Log in</a></> : <>New to the team? <a href="/signup">Create an account</a></>}
+      {isSignup && <>Already have an account? <a href="/login">Log in</a></>}
+      {mode === 'login' && <>New to the team? <a href="/signup">Create an account</a></>}
+      {(mode === 'forgot' || mode === 'reset') && <>Remembered it? <a href="/login">Back to log in</a></>}
     </p>
   </form>
 </main>
@@ -33,10 +51,20 @@ import ThemeSwitch from './ThemeSwitch.astro';
     e.preventDefault();
     const btn = form.querySelector('button[type="submit"]');
     const data = Object.fromEntries(new FormData(form));
+    const mode = form.dataset.mode;
+    const okEl = document.getElementById('auth-ok');
     errorEl.textContent = '';
+    okEl.hidden = true;
+    if (mode === 'reset') data.token = new URLSearchParams(location.search).get('token') || '';
     btn.disabled = true;
     try {
-      await api(`/api/auth/${form.dataset.mode}`, { method: 'POST', body: data });
+      await api(`/api/auth/${mode}`, { method: 'POST', body: data });
+      if (mode === 'forgot') {
+        okEl.textContent = `If ${data.email} has an account, a reset link is on its way. It expires in 1 hour, so check your inbox (and spam).`;
+        okEl.hidden = false;
+        btn.disabled = false;
+        return;
+      }
       const next = new URLSearchParams(location.search).get('next');
       location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : '/app';
     } catch (err) {
@@ -54,4 +82,9 @@ import ThemeSwitch from './ThemeSwitch.astro';
   .auth-head h1 { font-size: 32px; }
   .switch { font-size: 14px; text-align: center; }
   .switch a { color: var(--accent); }
+  .field-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .forgot { color: var(--accent); font-size: 13px; text-transform: none; letter-spacing: 0; font-family: var(--font, inherit); }
+  .hint { font-size: 12px; }
+  .form-ok { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: 14px; line-height: 1.5; }
+  .form-ok[hidden] { display: none; }
 </style>

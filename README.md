@@ -26,6 +26,12 @@ Team / client browser
 - Team members sign up with an allowed email domain. Clients never need an account:
   the share link (`/s/{token}`) lets them read and comment with just their name.
   Only the team can resolve or delete.
+- **Text changes:** in Comment mode, select any text on the page to suggest new copy.
+  The thread shows the original (struck through) and the suggestion, with "Copy new text".
+- **@mentions:** type `@` in a comment or reply to pick a team member or client by name.
+- **Finish review:** clients click "Finish review" on the share link when they're done.
+  The team gets one email summary and a "Client reviews" list on the canvas.
+- **Password reset:** "Forgot password?" on the login page emails a one-time link (1 hour).
 
 ## Project layout
 
@@ -107,6 +113,18 @@ Screenshots are taken in the reviewer's browser when they drop a pin (html2canva
 uploaded as WebP, and shown in the list, the comment and a full-size viewer. Attachments: PNG, JPG,
 GIF, WebP or PDF, up to 10 MB each and 10 per comment; the server checks the file bytes, not just
 the name. Deleting a comment or thread deletes its files from R2 too.
+
+### Email (password reset + "Finish review" summaries)
+
+Email goes through [Resend](https://resend.com). Verify a sending domain there, create an API key, then:
+
+```bash
+npx wrangler secret put RESEND_API_KEY
+npx wrangler secret put EMAIL_FROM   # e.g. Thunderclap Feedback <feedback@thethunderclap.com>
+```
+
+Until both are set, "Forgot password?" says reset emails aren't set up, and finished reviews
+still show in the app (just without the email). In `npm run dev`, emails print to the terminal.
 
 ### Auto-deploy from GitHub
 

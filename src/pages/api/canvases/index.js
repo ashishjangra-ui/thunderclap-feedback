@@ -10,7 +10,8 @@ export const GET = handler(async ({ locals }) => {
             u.name AS created_by_name,
             (SELECT COUNT(*) FROM threads t WHERE t.canvas_id = c.id AND t.status <> 'resolved') AS open_count,
             (SELECT COUNT(*) FROM threads t WHERE t.canvas_id = c.id AND t.status = 'resolved') AS resolved_count,
-            (SELECT MAX(t.updated_at) FROM threads t WHERE t.canvas_id = c.id) AS last_activity
+            (SELECT MAX(t.updated_at) FROM threads t WHERE t.canvas_id = c.id) AS last_activity,
+            (SELECT COUNT(*) FROM review_rounds r WHERE r.canvas_id = c.id AND r.seen_at IS NULL) AS new_reviews
      FROM canvases c LEFT JOIN users u ON u.id = c.created_by
      ORDER BY COALESCE((SELECT MAX(t.updated_at) FROM threads t WHERE t.canvas_id = c.id), c.updated_at) DESC`
   ).all();
