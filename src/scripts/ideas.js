@@ -7,6 +7,11 @@ const STATUS = [
   ['shipped', 'Published'],
   ['declined', "Won't do"],
 ];
+const PRIORITY = [
+  ['must', 'Must have'],
+  ['should', 'Should have'],
+  ['nice', 'Nice to have'],
+];
 const OPEN = new Set(['new', 'planned', 'in_progress']);
 const UP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>';
 const PEN = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -21,6 +26,7 @@ let ideas = [];
 let me = null;
 let filter = 'open';
 let sort = 'votes';
+let prio = 'any';
 let editing = null;
 
 async function load() {
@@ -37,11 +43,12 @@ const canEdit = (i) => !i.created_by || i.created_by === me;
 function render() {
   const shown = ideas
     .filter((i) => filter === 'all' || (filter === 'shipped' ? i.status === 'shipped' : OPEN.has(i.status)))
+    .filter((i) => prio === 'any' || (prio === 'none' ? !i.priority : i.priority === prio))
     .sort((a, b) => sort === 'new'
       ? b.created_at - a.created_at
       : b.voters.length - a.voters.length || b.created_at - a.created_at);
   if (!shown.length) {
-    list.innerHTML = `<li class="idea-empty">${filter === 'shipped' ? 'Nothing published yet.' : 'No ideas here yet. Post the first one.'}</li>`;
+    list.innerHTML = `<li class="idea-empty">${prio !== 'any' ? 'No ideas with this priority here.' : filter === 'shipped' ? 'Nothing published yet.' : 'No ideas here yet. Post the first one.'}</li>`;
     return;
   }
   list.innerHTML = shown.map((i) => {
@@ -63,6 +70,10 @@ function render() {
         <div class="idea-meta">
           <select class="status-sel s-${esc(i.status)}" data-status aria-label="Status of ${esc(i.title)}">
             ${STATUS.map(([v, l]) => `<option value="${v}"${v === i.status ? ' selected' : ''}>${l}</option>`).join('')}
+          </select>
+          <select class="prio-sel p-${esc(i.priority || 'none')}" data-priority aria-label="Priority of ${esc(i.title)}">
+            <option value=""${i.priority ? '' : ' selected'}>Set priority</option>
+            ${PRIORITY.map(([v, l]) => `<option value="${v}"${v === i.priority ? ' selected' : ''}>${l}</option>`).join('')}
           </select>
           <span>${i.author_name ? `Posted by ${esc(i.author_name)}` : 'From the backlog'} · ${timeAgo(i.created_at)}</span>
         </div>
@@ -99,14 +110,15 @@ list.addEventListener('click', async (e) => {
 });
 
 list.addEventListener('change', async (e) => {
-  const sel = e.target.closest('[data-status]');
+  const sel = e.target.closest('[data-status], [data-priority]');
   if (!sel) return;
   const id = sel.closest('.idea').dataset.id;
+  const isPrio = sel.matches('[data-priority]');
   try {
-    const res = await api(`/api/ideas/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status: sel.value } });
+    const res = await api(`/api/ideas/${encodeURIComponent(id)}`, { method: 'PATCH', body: isPrio ? { priority: sel.value } : { status: sel.value } });
     replace(res.idea);
     render();
-    toast('Status updated');
+    toast(isPrio ? 'Priority updated' : 'Status updated');
   } catch (err) { toast(err.message, true); render(); }
 });
 
@@ -118,6 +130,7 @@ function openDialog(idea = null) {
   document.getElementById('idea-save').textContent = idea ? 'Save' : 'Post idea';
   delBtn.hidden = !idea;
   if (idea) { form.title.value = idea.title; form.details.value = idea.details || ''; }
+  form.priority.value = idea?.priority || '';
   dialog.showModal();
   form.title.focus();
 }
@@ -127,7 +140,7 @@ dialog.querySelector('[data-close]').addEventListener('click', () => dialog.clos
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const body = { title: form.title.value, details: form.details.value };
+  const body = { title: form.title.value, details: form.details.value, priority: form.priority.value };
   if (!body.title.trim()) { errorEl.textContent = 'Add a title'; form.title.focus(); return; }
   const btn = document.getElementById('idea-save');
   btn.disabled = true;
@@ -163,6 +176,11 @@ function setFilter(f) {
   });
 }
 document.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => { setFilter(b.dataset.filter); render(); }));
+document.querySelectorAll('[data-prio]').forEach((b) => b.addEventListener('click', () => {
+  prio = b.dataset.prio;
+  document.querySelectorAll('[data-prio]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  render();
+}));
 document.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', () => {
   sort = b.dataset.sort;
   document.querySelectorAll('[data-sort]').forEach((x) => x.classList.toggle('active', x === b));

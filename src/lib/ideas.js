@@ -13,6 +13,14 @@ export async function requireIdeaMember(db, user) {
 }
 
 export const IDEA_STATUSES = ['new', 'planned', 'in_progress', 'shipped', 'declined'];
+export const IDEA_PRIORITIES = ['must', 'should', 'nice'];
+
+/** '' or null clears the priority; anything else must be a known value. */
+export function cleanPriority(v) {
+  if (v === null || v === '') return null;
+  if (!IDEA_PRIORITIES.includes(v)) throw new HttpError(400, 'Unknown priority');
+  return v;
+}
 
 /** Every idea with its voters, newest first (the page sorts by votes itself). */
 export async function listIdeas(db, { id = null } = {}) {
@@ -20,7 +28,7 @@ export async function listIdeas(db, { id = null } = {}) {
   const binds = id ? [id] : [];
   const [ideas, votes] = await db.batch([
     db.prepare(
-      `SELECT i.id, i.title, i.details, i.status, i.created_by, i.created_at, i.updated_at, u.name AS author_name
+      `SELECT i.id, i.title, i.details, i.status, i.priority, i.created_by, i.created_at, i.updated_at, u.name AS author_name
        FROM ideas i LEFT JOIN users u ON u.id = i.created_by ${where} ORDER BY i.created_at DESC`
     ).bind(...binds),
     db.prepare(

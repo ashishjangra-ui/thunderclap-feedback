@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { handler, json, readJson, str, now, HttpError } from '../../../lib/util.js';
-import { listIdeas, IDEA_STATUSES, requireIdeaMember } from '../../../lib/ideas.js';
+import { listIdeas, IDEA_STATUSES, requireIdeaMember, cleanPriority } from '../../../lib/ideas.js';
 
 async function load(id) {
   const idea = await env.DB.prepare('SELECT id, created_by FROM ideas WHERE id = ?').bind(id).first();
@@ -10,7 +10,7 @@ async function load(id) {
 // The person who posted it can edit or delete it; ideas with no author (seeded, or the author left) are open to everyone.
 const isOwner = (idea, user) => !idea.created_by || idea.created_by === user.id;
 
-// PATCH /api/ideas/:id — { status } (anyone on the team) or { title, details } (the author).
+// PATCH /api/ideas/:id — { status, priority } (anyone on the board) or { title, details } (the author).
 export const PATCH = handler(async ({ params, request, locals }) => {
   await requireIdeaMember(env.DB, locals.user);
   const idea = await load(params.id);
@@ -21,6 +21,7 @@ export const PATCH = handler(async ({ params, request, locals }) => {
     if (!IDEA_STATUSES.includes(b.status)) throw new HttpError(400, 'Unknown status');
     sets.push('status = ?'); binds.push(b.status);
   }
+  if (b.priority !== undefined) { sets.push('priority = ?'); binds.push(cleanPriority(b.priority)); }
   if (b.title !== undefined || b.details !== undefined) {
     if (!isOwner(idea, locals.user)) throw new HttpError(403, 'Only the person who posted this idea can edit it');
     if (b.title !== undefined) { sets.push('title = ?'); binds.push(str(b.title, { required: true, max: 120, name: 'Title' })); }
