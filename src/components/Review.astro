@@ -41,6 +41,7 @@ const config = {
 const STATUSES = [
   ['open', 'Active'],
   ['in_progress', 'In Progress'],
+  ['client_input', 'Client input'],
   ['in_review', 'In Review'],
   ['resolved', 'Resolved'],
 ];
@@ -118,6 +119,7 @@ const STATUSES = [
             <div class="menu" id="sort-menu" hidden>
               <button type="button" data-sort="newest">Newest first</button>
               <button type="button" data-sort="oldest">Oldest first</button>
+              <button type="button" data-sort="priority">By priority</button>
               <button type="button" data-sort="page">By page</button>
               <button type="button" data-sort="number">By number</button>
             </div>
@@ -129,6 +131,14 @@ const STATUSES = [
             </button>
           </div>
           <span class="grow"></span>
+          {isTeam && (
+            <div class="menu-wrap">
+              <button class="tool-btn icon" id="export-btn" type="button" title="Export to Excel" aria-label="Export to Excel" aria-haspopup="true" aria-expanded="false">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>
+              </button>
+              <div class="menu menu-right" id="export-menu" hidden></div>
+            </div>
+          )}
           {isTeam && (
             <button class="tool-btn icon" id="select-btn" type="button" title="Select comments" aria-pressed="false">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="6" height="6" rx="1"/><path d="m4.5 16 1.5 1.5 3-3M13 7h8M13 17h8"/></svg>
@@ -180,6 +190,15 @@ const STATUSES = [
               <input class="input" type="date" data-f="to" aria-label="To" />
             </div>
           </div>
+          <label class="fp-group"><span class="sb-label">Priority</span>
+            <select class="select" data-f="priority">
+              <option value="">Any priority</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+              <option value="__none">Not set</option>
+            </select>
+          </label>
           <label class="fp-group"><span class="sb-label">Labels</span><select class="select" data-f="label"></select></label>
           <label class="fp-group"><span class="sb-label">Pages</span><select class="select" data-f="page"></select></label>
           <label class="fp-group"><span class="sb-label">Device</span>
@@ -206,6 +225,13 @@ const STATUSES = [
             <select class="select" id="bulk-status" aria-label="Change status to">
               <option value="">Change status…</option>
               {STATUSES.map(([k, label]) => <option value={k}>{label}</option>)}
+            </select>
+            <select class="select" id="bulk-prio" aria-label="Priority">
+              <option value="">Priority…</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+              <option value="__none">Clear priority</option>
             </select>
             <select class="select" id="bulk-assign" aria-label="Assign to"></select>
             <select class="select" id="bulk-vis" aria-label="Visibility">
@@ -383,6 +409,8 @@ const STATUSES = [
 
   .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .st-chip { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text-2); font-size: 13px; cursor: pointer; text-align: left; }
+  .st-chip:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .bulk-grid .select:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .st-chip:hover { border-color: var(--muted-2); }
   .st-chip[aria-pressed="true"] { background: var(--surface); border-color: var(--text); color: var(--text); font-weight: 600; }
   .st-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -390,6 +418,7 @@ const STATUSES = [
   .st-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .s-open { background: var(--green-sea); }
   .s-in_progress { background: var(--orange); }
+  .s-client_input { background: var(--blue); }
   .s-in_review { background: var(--purple); }
   .s-resolved { background: var(--muted-2); }
 
@@ -401,6 +430,9 @@ const STATUSES = [
   .menu-wrap { position: relative; }
   .menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 170px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 4px; display: grid; }
   .menu button { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; color: var(--text); display: flex; justify-content: space-between; gap: 12px; }
+  .menu[hidden] { display: none; }
+  .menu-right { left: auto; right: 0; min-width: 220px; }
+  .menu button:disabled { opacity: .5; cursor: default; }
   .menu button:hover { background: var(--surface); }
   .menu button.on::after { content: ''; width: 14px; height: 14px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat; color: var(--accent); font-weight: 700; }
   .check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; user-select: none; }
@@ -444,6 +476,7 @@ const STATUSES = [
   .selecting .th-check { display: block; }
   .th-num { width: 28px; height: 28px; border-radius: 50% 50% 50% 3px; background: var(--green); color: var(--green-ink); font: 700 11px/28px var(--mono); text-align: center; position: relative; }
   .th-num.n-in_progress { background: #f6c08a; color: #4a2800; }
+  .th-num.n-client_input { background: #a9d3f7; color: #0b2f52; }
   .th-num.n-in_review { background: #d7c1f3; color: #34155c; }
   .th-num.n-resolved { background: var(--surface-2); color: var(--muted); }
   .th-item.unread .th-num::after { content: ''; position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--red); border: 2px solid var(--bg); }
@@ -455,6 +488,9 @@ const STATUSES = [
   .th-item.unread .th-body { color: var(--text); font-weight: 500; }
   .th-sub { display: flex; gap: 8px; font-size: 12px; color: var(--muted-2); flex-wrap: wrap; align-items: center; }
   .th-sub .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+  .pr-tag { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-weight: 600; white-space: nowrap; }
+  .pr-tag i { width: 8px; height: 8px; border-radius: 2px; background: var(--pc); flex: none; }
+  .pr-high { --pc: #ef4444; } .pr-medium { --pc: #f59e0b; } .pr-low { --pc: #3b82f6; }
   .st-tag { display: inline-flex; align-items: center; gap: 5px; }
   /* label colours */
   .c-blue { --lc: #a9d6f5; } .c-gray { --lc: #cfd4d6; } .c-lime { --lc: #cdeb8b; } .c-yellow { --lc: #f5e07a; }
@@ -591,11 +627,17 @@ const STATUSES = [
   .selecting .th-item { grid-template-columns: auto auto minmax(0, 1fr); }
   .selecting .th-item.has-thumb { grid-template-columns: auto auto minmax(0, 1fr) auto; }
   .th-clip { display: inline-flex; align-items: center; white-space: nowrap; }
-  .th-thumb { width: 58px; height: 42px; object-fit: cover; object-position: top; border-radius: 6px; border: 1px solid var(--border-soft); background: var(--surface-2); align-self: start; }
+  .th-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+  .th-thumb { position: relative; overflow: hidden; width: 58px; height: 42px; border-radius: 6px; border: 1px solid var(--border-soft); background: var(--surface-2); align-self: start; }
   .ic-clip { vertical-align: -2px; margin-right: 2px; }
   .dt-shot { margin: 0; display: grid; gap: 6px; }
   .dt-shot button { padding: 0; border: 1px solid var(--border-soft); border-radius: 10px; overflow: hidden; background: var(--surface-2); cursor: zoom-in; display: block; width: 100%; }
   .dt-shot img { display: block; width: 100%; max-height: 220px; object-fit: cover; object-position: top; }
+  .dt-shot button.zoomed { position: relative; aspect-ratio: 16 / 10; }
+  .dt-left { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface); font-size: 13px; color: var(--text-2); }
+  .dt-left small { font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+  .dt-left a { color: var(--text); font-weight: 600; text-decoration: none; justify-self: start; overflow-wrap: anywhere; }
+  .dt-left a:hover { text-decoration: underline; }
   .dt-shot figcaption { font: 11px var(--mono); color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cm-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .cm-file { position: relative; display: inline-flex; max-width: 100%; }

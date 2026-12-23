@@ -31,6 +31,12 @@ Team / client browser
 - **@mentions:** type `@` in a comment or reply to pick a team member or client by name.
 - **Finish review:** clients click "Finish review" on the share link when they're done.
   The team gets one email summary and a "Client reviews" list on the canvas.
+- **Project folders:** group canvases by project; each canvas sits in at most one folder.
+- **Comment workflow:** Active, In Progress, Client input, In Review, Resolved, plus a High/Medium/Low
+  priority. The team sets both; clients can see them.
+- **Screenshots** dim the page and outline the exact element or text a comment is about.
+- **Comment left on:** page, browser, OS and screen size of each comment (team only).
+- **Excel export:** download all comments, or just the filtered list, as .xlsx (opens in Google Sheets).
 - **Password reset:** "Forgot password?" on the login page emails a one-time link (1 hour).
 
 ## Project layout

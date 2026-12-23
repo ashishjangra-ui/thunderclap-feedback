@@ -9,11 +9,17 @@ const THREAD_FROM = `threads t
   LEFT JOIN users u ON u.id = t.assignee_id
   LEFT JOIN thread_reads r ON r.thread_id = t.id AND r.user_id = ?`;
 
-export const STATUSES = ['open', 'in_progress', 'in_review', 'resolved'];
+// client_input = waiting on the client, or clients still discussing it among themselves.
+export const STATUSES = ['open', 'in_progress', 'client_input', 'in_review', 'resolved'];
+export const PRIORITIES = ['high', 'medium', 'low'];
 
-function shape(t, comments, files = []) {
+function shape(t, comments, files = [], guest = false) {
   let labels = [];
   try { labels = JSON.parse(t.labels || '[]'); } catch { /* bad data */ }
+  let focus = null;
+  try { focus = t.focus ? JSON.parse(t.focus) : null; } catch { /* bad data */ }
+  // Browser and device details of whoever commented are for the team only.
+  const { browser, os, viewport_h, page_title, ...pub } = t;
   const byComment = new Map();
   for (const f of files) {
     if (f.kind === 'file' && f.comment_id) {
@@ -22,7 +28,8 @@ function shape(t, comments, files = []) {
     }
   }
   return {
-    ...t,
+    ...(guest ? pub : t),
+    focus,
     labels: Array.isArray(labels) ? labels : [],
     screenshot: files.find((f) => f.kind === 'screenshot') || null,
     file_count: files.filter((f) => f.kind === 'file').length,
@@ -55,17 +62,17 @@ export async function listThreads(db, canvasId, { userId = null, guest = false }
     if (!byThread.has(c.thread_id)) byThread.set(c.thread_id, []);
     byThread.get(c.thread_id).push(c);
   }
-  return threads.results.map((t) => shape(t, byThread.get(t.id) || [], filesByThread.get(t.id) || []));
+  return threads.results.map((t) => shape(t, byThread.get(t.id) || [], filesByThread.get(t.id) || [], guest));
 }
 
-export async function getThread(db, id, { userId = null } = {}) {
+export async function getThread(db, id, { userId = null, guest = false } = {}) {
   const t = await db.prepare(`SELECT ${THREAD_COLS} FROM ${THREAD_FROM} WHERE t.id = ?`).bind(userId, id).first();
   if (!t) return null;
   const [c, f] = await db.batch([
     db.prepare(`SELECT ${COMMENT_COLS} FROM comments c WHERE c.thread_id = ? ORDER BY c.created_at ASC`).bind(id),
     filesForThreadStmt(db, id),
   ]);
-  return shape(t, c.results, f.results);
+  return shape(t, c.results, f.results, guest);
 }
 
 /** Validates the team-editable workflow fields. Returns only the keys that were sent. */
@@ -74,6 +81,11 @@ export async function workflowFields(db, b, canvas) {
   if (b.status !== undefined) {
     if (!STATUSES.includes(b.status)) throw new HttpError(400, 'Invalid status');
     out.status = b.status;
+  }
+  if (b.priority !== undefined) {
+    if (b.priority === null || b.priority === '') out.priority = null;
+    else if (PRIORITIES.includes(b.priority)) out.priority = b.priority;
+    else throw new HttpError(400, 'Invalid priority');
   }
   if (b.visibility !== undefined) {
     if (b.visibility !== 'public' && b.visibility !== 'private') throw new HttpError(400, 'Invalid visibility');

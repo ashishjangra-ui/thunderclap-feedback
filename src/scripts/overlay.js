@@ -22,7 +22,7 @@
   var draft = null;
   var sending = false;
   var elCache = {};
-  var shot = null;      // Promise<{blob,w,h}|null> screenshot of the drafted spot
+  var shot = null;      // Promise<{canvas,mark,scale}|null> screenshot of the drafted spot
   var files = [];       // attachments picked in the composer: {file, url}
 
   function post(msg) { window.parent.postMessage(msg, APP); }
@@ -52,6 +52,7 @@
     '.pin:hover{transform:scale(1.12)}' +
     '.pin.resolved{background:#86969d;color:#0f1518}' +
     '.pin.s-in_progress{background:#f6c08a;color:#4a2800}' +
+    '.pin.s-client_input{background:#a9d3f7;color:#0b2f52}' +
     '.pin.s-in_review{background:#d7c1f3;color:#34155c}' +
     '.pin.active{background:#fafafa;color:#0f1518;outline:3px solid #abe5b1;outline-offset:2px}' +
     '.pin.lost{opacity:.65;border-style:dashed}' +
@@ -177,9 +178,47 @@
     return h2cLoad;
   }
 
-  // Captures what the reviewer sees (the viewport) with the pin drawn on it.
-  function capture(cx, cy) {
+  // What the comment points at, in viewport pixels: the selected lines, the clicked element,
+  // or (when that element fills most of the screen) a spot around the click.
+  function markFor(el, cx, cy, lineRects) {
     var vw = window.innerWidth, vh = window.innerHeight;
+    function clip(r) {
+      var l = Math.max(0, r.left), t = Math.max(0, r.top);
+      return { x: l, y: t, w: Math.min(vw, r.right) - l, h: Math.min(vh, r.bottom) - t };
+    }
+    var lines = (lineRects || []).map(clip).filter(function (r) { return r.w > 1 && r.h > 1; });
+    var box = null;
+    if (lines.length) {
+      var x1 = vw, y1 = vh, x2 = 0, y2 = 0;
+      lines.forEach(function (r) {
+        x1 = Math.min(x1, r.x); y1 = Math.min(y1, r.y);
+        x2 = Math.max(x2, r.x + r.w); y2 = Math.max(y2, r.y + r.h);
+      });
+      box = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+    } else {
+      // A click on a button's label is about the button.
+      var ctl = el.closest && el.closest('a,button,[role="button"],label,input,select,textarea');
+      if (ctl) { var c = clip(ctl.getBoundingClientRect()); if (c.w * c.h < vw * vh * 0.2) el = ctl; }
+      box = clip(el.getBoundingClientRect());
+      var inside = cx >= box.x && cx <= box.x + box.w && cy >= box.y && cy <= box.y + box.h;
+      if (!inside || box.w < 2 || box.h < 2 || box.w * box.h > vw * vh * 0.45) {
+        var s = Math.min(90, vw / 4);
+        box = clip({ left: cx - s, right: cx + s, top: cy - s * 0.7, bottom: cy + s * 0.7 });
+      }
+    }
+    // On small things the pin would hide what it points at, so rest it on the outline's top edge.
+    if (box.h < 70 && box.y > 56) cy = box.y - 5;
+    return { box: box, lines: lines, px: cx, py: cy, vw: vw, vh: vh };
+  }
+
+  // Same thing as 0..1 fractions of the screenshot, so the sidebar can zoom its preview to it.
+  function focusOf(m) {
+    return { x: m.box.x / m.vw, y: m.box.y / m.vh, w: m.box.w / m.vw, h: m.box.h / m.vh, px: m.px / m.vw, py: m.py / m.vh };
+  }
+
+  // Captures what the reviewer sees (the viewport). The marks are drawn later, once the comment has a number.
+  function capture(mark) {
+    var vw = mark.vw, vh = mark.vh;
     var scale = Math.min(window.devicePixelRatio || 1, 1600 / vw);
     return loadH2c().then(function (h2c) {
       return h2c(document.documentElement, {
@@ -189,26 +228,67 @@
         imageTimeout: 8000, logging: false,
         ignoreElements: function (el) { return el === host || el.tagName === 'TC-FEEDBACK-LAYER'; },
       });
-    }).then(function (canvas) {
-      var g = canvas.getContext('2d');
-      var px = cx * scale, py = cy * scale, r = 15 * scale;
-      g.save();
-      g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 10 * scale; g.shadowOffsetY = 3 * scale;
-      g.beginPath();
-      g.moveTo(px, py);
-      g.arc(px + r, py - r, r, Math.PI * 0.5, Math.PI * 2.5 - 0.0001);
-      g.closePath();
-      g.fillStyle = '#f6c24a'; g.fill();
-      g.shadowColor = 'transparent';
-      g.lineWidth = 2 * scale; g.strokeStyle = '#0f1518'; g.stroke();
-      g.restore();
-      return new Promise(function (resolve) {
-        canvas.toBlob(function (b) {
-          if (b && b.type === 'image/webp') return resolve({ blob: b, w: canvas.width, h: canvas.height });
-          canvas.toBlob(function (j) { resolve(j ? { blob: j, w: canvas.width, h: canvas.height } : null); }, 'image/jpeg', 0.85);
-        }, 'image/webp', 0.85);
-      });
-    }).catch(function () { return null; });
+    }).then(function (canvas) { return { canvas: canvas, mark: mark, scale: scale }; }).catch(function () { return null; });
+  }
+
+  function boxPath(g, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  // Dims the page, outlines what the comment is about and puts the numbered pin on the exact spot.
+  function annotate(shot, number) {
+    var canvas = shot.canvas, k = shot.scale, m = shot.mark, g = canvas.getContext('2d');
+    var W = canvas.width, H = canvas.height, pad = 6;
+    var bx = Math.max(2, m.box.x - pad) * k, by = Math.max(2, m.box.y - pad) * k;
+    var bw = Math.min(m.vw - 2, m.box.x + m.box.w + pad) * k - bx, bh = Math.min(m.vh - 2, m.box.y + m.box.h + pad) * k - by;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+
+    g.beginPath();
+    g.rect(0, 0, W, H);
+    boxPath(g, bx, by, bw, bh, 8 * k);
+    g.fillStyle = 'rgba(15,21,24,.42)';
+    g.fill('evenodd');
+
+    g.fillStyle = 'rgba(246,194,74,.38)';
+    m.lines.forEach(function (r) { g.fillRect(r.x * k, r.y * k, r.w * k, r.h * k); });
+
+    // Dark under yellow, so the outline shows on any background.
+    g.beginPath(); boxPath(g, bx, by, bw, bh, 8 * k);
+    g.lineWidth = 6 * k; g.strokeStyle = '#0f1518'; g.stroke();
+    g.lineWidth = 3 * k; g.strokeStyle = '#f6c24a'; g.stroke();
+
+    // Pin: its tip touches the clicked spot; it flips when it would leave the picture.
+    var r = 22 * k, tx = m.px * k, ty = m.py * k;
+    var dx = tx + 2 * r > W ? -1 : 1, dy = ty - 2 * r < 0 ? 1 : -1;
+    var cx = tx + dx * r, cy = ty + dy * r;
+    g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 12 * k; g.shadowOffsetY = 3 * k;
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.fillStyle = '#f6c24a'; g.fill();
+    g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0;
+    g.fillRect(Math.min(tx, cx), Math.min(ty, cy), r, r); // square corner = the pin's tip
+    g.beginPath(); g.arc(cx, cy, r - k, 0, Math.PI * 2);
+    g.lineWidth = 2.5 * k; g.strokeStyle = '#0f1518'; g.stroke();
+    if (number) {
+      var label = String(number);
+      g.fillStyle = '#0f1518';
+      g.font = '700 ' + (label.length > 2 ? 15 : 19) * k + 'px ui-sans-serif,system-ui,"Segoe UI",sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(label, cx, cy + k);
+    }
+    return new Promise(function (resolve) {
+      canvas.toBlob(function (b) {
+        if (b && b.type === 'image/webp') return resolve({ blob: b, w: W, h: H });
+        canvas.toBlob(function (j) { resolve(j ? { blob: j, w: W, h: H } : null); }, 'image/jpeg', 0.85);
+      }, 'image/webp', 0.85);
+    });
   }
 
   // ---------- anchoring ----------
@@ -412,7 +492,7 @@
     var node = picked.range.commonAncestorContainer;
     var el = node.nodeType === 1 ? node : node.parentElement;
     textChange = { original: picked.text };
-    startDraft(Math.min(window.innerWidth - 4, last.right), last.top + 2, el || document.body);
+    startDraft(Math.min(window.innerWidth - 4, last.right), last.top + 2, el || document.body, Array.prototype.slice.call(rects));
   }
 
   function setTextMode(on) {
@@ -423,10 +503,11 @@
     if (on) { origBox.textContent = textChange.original; sugArea.value = textChange.original; }
   }
 
-  function startDraft(cx, cy, forcedEl) {
+  function startDraft(cx, cy, forcedEl, lineRects) {
     if (!forcedEl) textChange = null;
     var el = forcedEl || document.elementFromPoint(cx, cy) || document.body;
     var r = el.getBoundingClientRect();
+    var mark = markFor(el, cx, cy, lineRects);
     draft = {
       page_path: pagePath(),
       selector: selectorFor(el),
@@ -435,6 +516,8 @@
       doc_x: cx + window.scrollX,
       doc_y: cy + window.scrollY,
       viewport_w: window.innerWidth,
+      viewport_h: window.innerHeight,
+      focus: focusOf(mark),
     };
     hl.style.display = 'none';
     draftEl.style.display = 'block';
@@ -445,7 +528,7 @@
     if (textChange) { sugArea.focus(); sugArea.setSelectionRange(sugArea.value.length, sugArea.value.length); }
     else textarea.focus();
     // Wait a frame so the hover outline is gone, then grab the screenshot in the background.
-    shot = new Promise(function (res) { requestAnimationFrame(function () { res(capture(cx, cy)); }); });
+    shot = new Promise(function (res) { requestAnimationFrame(function () { res(capture(mark)); }); });
     post({ type: 'tc:drafting', drafting: true });
   }
 
@@ -604,9 +687,9 @@
       case 'tc:draft-done':
         var pending = shot;
         clearDraft();
-        if (d.threadId && pending) pending.then(function (s) {
+        if (d.threadId && pending) pending.then(function (s) { return s && annotate(s, d.number); }).then(function (s) {
           if (s) post({ type: 'tc:screenshot', threadId: d.threadId, blob: s.blob, w: s.w, h: s.h });
-        });
+        }).catch(function () { /* a missing screenshot is not worth an error */ });
         break;
       case 'tc:draft-cancel': if (draft) clearDraft(); break;
       case 'tc:draft-error':

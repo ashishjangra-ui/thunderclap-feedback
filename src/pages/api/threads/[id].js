@@ -4,7 +4,7 @@ import { threadAccess, requireTeam } from '../../../lib/access.js';
 import { getThread, workflowFields, updateClause } from '../../../lib/threads.js';
 import { purgeFiles } from '../../../lib/files.js';
 
-// PATCH /api/threads/:id — any of { status, assignee_id, visibility, labels } (team only)
+// PATCH /api/threads/:id — any of { status, priority, assignee_id, visibility, labels } (team only)
 export const PATCH = handler(async ({ params, request, locals }) => {
   const { thread, role, canvas } = await threadAccess(env.DB, params.id, { user: locals.user, request });
   requireTeam(role);

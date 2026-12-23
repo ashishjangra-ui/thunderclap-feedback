@@ -12,7 +12,10 @@ const team = !!Astro.locals.user?.team;
         <h1>Canvases</h1>
         {!team && <p class="muted">Only you can see these. Share a canvas's link to get feedback on it.</p>}
       </div>
-      <button class="btn btn-primary" id="new-btn" type="button">+ New canvas</button>
+      <div class="dash-actions">
+        <button class="btn btn-outline" id="new-folder-btn" type="button">+ New folder</button>
+        <button class="btn btn-primary" id="new-btn" type="button">+ New canvas</button>
+      </div>
     </div>
 
     <div class="toolbar">
@@ -22,6 +25,10 @@ const team = !!Astro.locals.user?.team;
       </div>
       <input class="input search" id="search" type="search" placeholder="Search canvases…" aria-label="Search canvases" />
     </div>
+
+    <nav class="crumbs" id="crumbs" aria-label="Folder" hidden></nav>
+    <div class="folders" id="folders" aria-label="Project folders" hidden></div>
+    <h2 class="loose-head" id="loose-head" hidden>Not in a folder</h2>
 
     <div class="grid" id="grid" aria-live="polite">
       <div class="skeleton card"></div><div class="skeleton card"></div><div class="skeleton card"></div>
@@ -40,6 +47,8 @@ const team = !!Astro.locals.user?.team;
       <h2>New canvas</h2>
       <label class="field"><span>Website URL</span><input class="input" name="url" placeholder="https://client-site.com" required autocomplete="url" /></label>
       <label class="field"><span>Name (optional)</span><input class="input" name="name" placeholder="Client site – v2 review" maxlength="120" /></label>
+      <label class="field"><span>Project folder</span><select class="input" name="folder_id"></select></label>
+      <input class="input" name="folder_new" placeholder="New folder name, e.g. Veracode" maxlength="80" aria-label="New folder name" hidden />
       <p class="form-error" id="new-error"></p>
       <div class="modal-actions">
         <button class="btn btn-ghost" value="cancel" formnovalidate type="button" data-close>Cancel</button>
@@ -53,12 +62,28 @@ const team = !!Astro.locals.user?.team;
       <h2>Canvas settings</h2>
       <label class="field"><span>Name</span><input class="input" name="name" required maxlength="120" /></label>
       <label class="field"><span>Website URL</span><input class="input" name="url" required /></label>
+      <label class="field"><span>Project folder</span><select class="input" name="folder_id"></select></label>
+      <input class="input" name="folder_new" placeholder="New folder name, e.g. Veracode" maxlength="80" aria-label="New folder name" hidden />
       <p class="form-error" id="edit-error"></p>
       <div class="modal-actions">
         <button class="btn btn-danger" type="button" id="delete-btn">Delete</button>
         <span style="flex:1"></span>
         <button class="btn btn-ghost" type="button" data-close>Cancel</button>
         <button class="btn btn-primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="folder-dialog">
+    <form class="modal-body" id="folder-form" novalidate>
+      <h2 id="folder-title">New project folder</h2>
+      <label class="field"><span>Project name</span><input class="input" name="name" required maxlength="80" placeholder="e.g. Veracode" autocomplete="off" /></label>
+      <p class="form-error" id="folder-error" role="alert"></p>
+      <div class="modal-actions">
+        <button class="btn btn-danger" type="button" id="folder-delete" hidden>Delete</button>
+        <span style="flex:1"></span>
+        <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="folder-save">Create folder</button>
       </div>
     </form>
   </dialog>
@@ -70,6 +95,11 @@ const team = !!Astro.locals.user?.team;
   .dash { padding: 40px 0 80px; display: grid; gap: 24px; }
   .dash-head { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; }
   .dash-head h1 { font-size: clamp(36px, 5vw, 56px); margin-top: 12px; }
+  .dash-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .folders[hidden], .crumbs[hidden] { display: none; }
+  .crumbs { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--muted); }
+  .loose-head { font: 500 12px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
   .toolbar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .tabs { display: inline-flex; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; }
   .tab { border: 0; background: transparent; color: var(--muted); padding: 8px 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 500; }
@@ -84,6 +114,16 @@ const team = !!Astro.locals.user?.team;
 </style>
 
 <style is:global>
+  .crumbs a { color: var(--muted); text-decoration: none; }
+  .crumbs a:hover { color: var(--text); text-decoration: underline; }
+  .crumbs strong { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: 18px; overflow-wrap: anywhere; }
+  .folder-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; text-decoration: none; transition: border-color .15s; }
+  .folder-card:hover, .folder-card.drop { border-color: var(--green); }
+  .folder-card.drop { background: var(--accent-soft); }
+  .folder-ic { width: 38px; height: 38px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+  .folder-txt { display: grid; gap: 2px; min-width: 0; }
+  .folder-txt b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folder-txt small { color: var(--muted-2); font-size: 13px; }
   .canvas-card { position: relative; display: grid; gap: 16px; padding: 20px; text-decoration: none; transition: border-color .15s, transform .15s; }
   .canvas-card:hover { border-color: var(--green); transform: translateY(-2px); }
   .cc-top { display: flex; gap: 12px; align-items: center; }

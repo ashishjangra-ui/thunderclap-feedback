@@ -1,6 +1,7 @@
 // Review workspace: drives the proxied site iframe (via postMessage to overlay.js)
 // and the comment sidebar (search, status chips, sort, filters, bulk selection, detail).
 import { api, esc, timeAgo, toast, copyText, initials } from './ui.js';
+import { clientInfo } from './client-info.js';
 
 const cfg = JSON.parse(document.getElementById('tc-config').textContent);
 const isTeam = cfg.role === 'team';
@@ -20,15 +21,18 @@ const filterPanel = $('filter-panel');
 const STATUS = {
   open: 'Active',
   in_progress: 'In Progress',
+  client_input: 'Client input',
   in_review: 'In Review',
   resolved: 'Resolved',
 };
 const STATUS_KEYS = Object.keys(STATUS);
-const SORTS = { newest: 'Newest first', oldest: 'Oldest first', page: 'By page', number: 'By number' };
+const PRIORITY = { high: 'High', medium: 'Medium', low: 'Low' };
+const PRIORITY_KEYS = Object.keys(PRIORITY);
+const SORTS = { newest: 'Newest first', oldest: 'Oldest first', priority: 'By priority', page: 'By page', number: 'By number' };
 const BP_LABEL = { desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' };
 const EMPTY_FILTERS = {
   unread: false, read: false, private: false, public: false, team: false, client: false,
-  by: '', mention: '', assignee: '', time: '', from: '', to: '', label: '', page: '', device: '',
+  by: '', mention: '', assignee: '', time: '', from: '', to: '', label: '', page: '', device: '', priority: '',
 };
 
 // View preferences survive reloads (per canvas, per browser).
@@ -37,15 +41,18 @@ function loadPrefs() {
   try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; }
 }
 const prefs = loadPrefs();
+// Views saved before "Client input" existed would silently hide those comments.
+if (Array.isArray(prefs.statuses) && prefs.statuses.length && !prefs.v) prefs.statuses.push('client_input');
 
 const state = {
   threads: [],
   team: [],
   labels: [],
   path: normPath(new URL(cfg.url).pathname),
+  title: '',
   mode: 'comment',
   bp: 'desktop',
-  statuses: new Set(Array.isArray(prefs.statuses) ? prefs.statuses.filter((s) => STATUS[s]) : ['open', 'in_progress', 'in_review']),
+  statuses: new Set(Array.isArray(prefs.statuses) ? prefs.statuses.filter((s) => STATUS[s]) : ['open', 'in_progress', 'client_input', 'in_review']),
   sort: SORTS[prefs.sort] ? prefs.sort : 'newest',
   pageOnly: !!prefs.pageOnly,
   search: '',
@@ -62,7 +69,7 @@ const state = {
 
 function savePrefs() {
   try {
-    localStorage.setItem(PREF_KEY, JSON.stringify({ statuses: [...state.statuses], sort: state.sort, pageOnly: state.pageOnly }));
+    localStorage.setItem(PREF_KEY, JSON.stringify({ v: 2, statuses: [...state.statuses], sort: state.sort, pageOnly: state.pageOnly }));
   } catch { /* private mode */ }
 }
 
@@ -207,7 +214,8 @@ window.addEventListener('message', async (e) => {
       state.ready = true;
       state.path = normPath(d.path);
       pathLabel.textContent = state.path === '/' ? new URL(cfg.url).hostname : state.path;
-      pathLabel.title = d.title || '';
+      state.title = d.title || '';
+      pathLabel.title = state.title;
       loading.hidden = true;
       toFrame({ type: 'tc:mode', mode: state.mode });
       toFrame({ type: 'tc:people', names: mentionNames() });
@@ -266,12 +274,13 @@ async function createThread(anchor, body, files = [], textChange = null) {
     return;
   }
   try {
+    const client = { ...(await clientInfo()), page_title: state.title };
     const { thread } = await call(`/api/canvases/${cfg.canvasId}/threads`, {
       method: 'POST',
-      body: { anchor, body, breakpoint: state.bp, ...author, ...(textChange ? { text_change: textChange } : {}) },
+      body: { anchor, body, client, breakpoint: state.bp, ...author, ...(textChange ? { text_change: textChange } : {}) },
     });
     upsert(thread);
-    toFrame({ type: 'tc:draft-done', threadId: thread.id });
+    toFrame({ type: 'tc:draft-done', threadId: thread.id, number: thread.number });
     if (!state.statuses.has('open')) { state.statuses.add('open'); savePrefs(); }
     state.activeId = thread.id;
     renderAll();
@@ -327,15 +336,18 @@ function baseFilter(t, { ignorePageOnly = false } = {}) {
   if (win && (t.created_at < win[0] || t.created_at > win[1])) return false;
   if (f.label && !t.labels.includes(f.label)) return false;
   if (f.page && t.page_path !== f.page) return false;
+  if (f.priority && (t.priority || '__none') !== f.priority) return false;
   if (f.device && (t.breakpoint || 'desktop') !== f.device) return false;
   return true;
 }
 
+const prioRank = (t) => (t.priority ? PRIORITY_KEYS.indexOf(t.priority) : PRIORITY_KEYS.length);
 function sortThreads(arr) {
   const by = {
     newest: (a, b) => b.created_at - a.created_at,
     oldest: (a, b) => a.created_at - b.created_at,
     number: (a, b) => a.number - b.number,
+    priority: (a, b) => prioRank(a) - prioRank(b) || b.created_at - a.created_at,
     page: (a, b) => (a.page_path === b.page_path ? b.created_at - a.created_at : a.page_path === '/' ? -1 : b.page_path === '/' ? 1 : a.page_path.localeCompare(b.page_path)),
   }[state.sort];
   return arr.sort(by);
@@ -351,7 +363,7 @@ function activeFilterCount() {
   if (f.unread || f.read) n++;
   if (f.private || f.public) n++;
   if (f.team || f.client) n++;
-  for (const k of ['by', 'mention', 'assignee', 'time', 'label', 'page', 'device']) if (f[k]) n++;
+  for (const k of ['by', 'mention', 'assignee', 'time', 'label', 'page', 'device', 'priority']) if (f[k]) n++;
   return n;
 }
 
@@ -369,6 +381,29 @@ const PEN = '<svg class="ic-clip" viewBox="0 0 24 24" width="13" height="13" fil
 const CLIP = '<svg class="ic-clip" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.6-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>';
 const LOCK = '<span class="ic-private" title="Private: team only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>';
 
+function prioTag(p) {
+  return PRIORITY[p] ? `<span class="pr-tag pr-${p}" title="${PRIORITY[p]} priority"><i></i>${PRIORITY[p]}</span>` : '';
+}
+
+/** Screenshot zoomed in on what the comment points at (older ones without that info show as they are). */
+function shotImg(t, aspect, alt, attrs = '') {
+  const { width: W, height: H } = t.screenshot;
+  const f = t.focus;
+  const img = (style) => `<img src="${esc(fileUrl(t.screenshot))}" alt="${esc(alt)}" decoding="async" ${attrs}${style ? ` style="${style}"` : ''} />`;
+  if (!f || !W || !H) return img('');
+  const css = W / (t.viewport_w || W);          // screenshot pixels per page pixel
+  const room = 56 * css;                        // keeps the pin in the picture
+  const x1 = Math.min(f.x * W, f.px * W - room), x2 = Math.max((f.x + f.w) * W, f.px * W + room);
+  const y1 = Math.min(f.y * H, f.py * H - room), y2 = Math.max((f.y + f.h) * H, f.py * H + room);
+  const w = Math.min(W, H * aspect, Math.max((x2 - x1) * 1.12, (y2 - y1) * 1.12 * aspect, 380 * css, W * 0.35));
+  const h = w / aspect;
+  // Centre on the marked area, or on the pin when that area is larger than the crop.
+  const at = (lo, hi, pin, size, max) => Math.min(max - size, Math.max(0, (hi - lo <= size ? (lo + hi) / 2 : pin) - size / 2));
+  const left = at(x1, x2, f.px * W, w, W), top = at(y1, y2, f.py * H, h, H);
+  const pc = (n) => `${(n * 100).toFixed(2)}%`;
+  return img(`position:absolute;max-width:none;max-height:none;object-fit:fill;width:${pc(W / w)};height:${pc(H / h)};left:${pc(-left / w)};top:${pc(-top / h)}`);
+}
+
 function shortDate(ts) {
   const d = new Date(ts);
   const sameYear = d.getFullYear() === new Date().getFullYear();
@@ -380,7 +415,7 @@ function itemHtml(t, showPage) {
   const replies = t.comments.length - 1;
   const sel = state.selected.has(t.id);
   const classes = ['th-item', t.id === state.activeId && 'active', isUnread(t) && 'unread', sel && 'selected'].filter(Boolean).join(' ');
-  const thumb = t.screenshot ? `<img class="th-thumb" src="${esc(fileUrl(t.screenshot))}" alt="" loading="lazy" decoding="async" />` : '';
+  const thumb = t.screenshot ? `<span class="th-thumb">${shotImg(t, 58 / 42, '', 'loading="lazy" ')}</span>` : '';
   return `<div class="${classes}${thumb ? ' has-thumb' : ''}" data-id="${esc(t.id)}" role="button" tabindex="0">
     <input class="th-check" type="checkbox" ${sel ? 'checked' : ''} tabindex="-1" aria-label="Select comment ${t.number}" />
     <span class="th-num n-${esc(t.status)}">${t.number}</span>
@@ -394,6 +429,7 @@ function itemHtml(t, showPage) {
         : `<span class="th-body">${esc(first.body || '')}</span>`}
       <span class="th-sub">
         <span class="st-tag"><i class="st-dot s-${esc(t.status)}"></i>${STATUS[t.status] || t.status}</span>
+        ${prioTag(t.priority)}
         ${t.kind === 'text' ? `<span class="tc-tag">${PEN}Text change</span>` : ''}
         <span>${BP_LABEL[t.breakpoint] || 'Desktop'}</span>
         ${replies > 0 ? `<span>${replies} repl${replies === 1 ? 'y' : 'ies'}</span>` : ''}
@@ -503,6 +539,7 @@ const sortBtn = $('sort-btn');
 const sortMenu = $('sort-menu');
 function closeMenus(except) {
   if (except !== 'sort') { sortMenu.hidden = true; sortBtn.setAttribute('aria-expanded', 'false'); }
+  if (except !== 'export' && $('export-menu')) { $('export-menu').hidden = true; $('export-btn').setAttribute('aria-expanded', 'false'); }
   if (except !== 'filter') { filterPanel.hidden = true; $('filter-btn').setAttribute('aria-expanded', 'false'); }
 }
 sortBtn.addEventListener('click', (e) => {
@@ -541,7 +578,7 @@ function renderFilterOptions() {
   set('label', option('', 'Any label', f.label) + labels.map((l) => option(l, l, f.label)).join(''));
   set('page', option('', 'All pages', f.page) + pages.map((p) => option(p, pageName(p), f.page)).join(''));
   filterPanel.querySelectorAll('input[type=checkbox][data-f]').forEach((i) => { i.checked = !!f[i.dataset.f]; });
-  filterPanel.querySelectorAll('select[data-f="time"], select[data-f="device"], input[type=date][data-f]').forEach((i) => { i.value = f[i.dataset.f] || ''; });
+  filterPanel.querySelectorAll('select[data-f="time"], select[data-f="device"], select[data-f="priority"], input[type=date][data-f]').forEach((i) => { i.value = f[i.dataset.f] || ''; });
   $('fp-range').hidden = f.time !== 'custom';
   if (isTeam) renderAssignOptions();
 }
@@ -594,7 +631,7 @@ function renderBulk(items) {
   all.disabled = total === 0;
   $('bulk-total').textContent = `(${total})`;
   $('bulk-count').textContent = `${n} selected`;
-  const anyChange = ['bulk-status', 'bulk-assign', 'bulk-vis', 'bulk-read'].some((id) => $(id).value);
+  const anyChange = ['bulk-status', 'bulk-prio', 'bulk-assign', 'bulk-vis', 'bulk-read'].some((id) => $(id).value);
   $('bulk-apply').disabled = !n || !anyChange;
   $('bulk-delete').disabled = !n;
 }
@@ -629,12 +666,14 @@ if (isTeam) {
     state.selected = e.target.checked ? new Set(visibleIds()) : new Set();
     renderList();
   });
-  ['bulk-status', 'bulk-assign', 'bulk-vis', 'bulk-read'].forEach((id) => $(id).addEventListener('change', () => renderBulk(filtered())));
+  ['bulk-status', 'bulk-prio', 'bulk-assign', 'bulk-vis', 'bulk-read'].forEach((id) => $(id).addEventListener('change', () => renderBulk(filtered())));
 
   $('bulk-apply').addEventListener('click', async () => {
     const ids = [...state.selected];
     const body = { ids };
     if ($('bulk-status').value) body.status = $('bulk-status').value;
+    const p = $('bulk-prio').value;
+    if (p) body.priority = p === '__none' ? null : p;
     const a = $('bulk-assign').value;
     if (a) body.assignee_id = a === '__none' ? null : a;
     if ($('bulk-vis').value) body.visibility = $('bulk-vis').value;
@@ -644,7 +683,7 @@ if (isTeam) {
     try {
       const { threads } = await call(`/api/canvases/${cfg.canvasId}/bulk`, { method: 'POST', body });
       state.threads = threads;
-      ['bulk-status', 'bulk-assign', 'bulk-vis', 'bulk-read'].forEach((id) => { $(id).value = ''; });
+      ['bulk-status', 'bulk-prio', 'bulk-assign', 'bulk-vis', 'bulk-read'].forEach((id) => { $(id).value = ''; });
       state.selected.clear();
       toast(`Updated ${ids.length} comment${ids.length === 1 ? '' : 's'}`);
       renderAll();
@@ -663,6 +702,68 @@ if (isTeam) {
       renderAll();
     } catch (err) { toast(err.message, true); }
   });
+}
+
+// ---------- Excel export (team) ----------
+if (isTeam) {
+  const btn = $('export-btn');
+  const menu = $('export-menu');
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = menu.hidden;
+    closeMenus();
+    if (open) {
+      const all = state.threads.length, shown = filtered().length;
+      menu.innerHTML = `<button type="button" data-export="all" ${all ? '' : 'disabled'}><span>All comments</span><span class="mono muted">${all}</span></button>
+        <button type="button" data-export="view" ${shown ? '' : 'disabled'}><span>Only what's listed now</span><span class="mono muted">${shown}</span></button>`;
+    }
+    menu.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+  });
+  menu.addEventListener('click', async (e) => {
+    const which = e.target.closest('[data-export]')?.dataset.export;
+    if (!which) return;
+    closeMenus();
+    btn.disabled = true;
+    try {
+      await loadThreads(); // export what's saved right now, not the last refresh
+      const threads = which === 'all' ? [...state.threads].sort((a, b) => a.number - b.number) : filtered();
+      const { makeXlsx } = await import('./xlsx.js');
+      const url = URL.createObjectURL(makeXlsx({ sheet: cfg.name, ...exportTable(threads) }));
+      const a = document.createElement('a');
+      const d = new Date();
+      const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      a.href = url;
+      a.download = `${cfg.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Canvas'} comments ${day}.xlsx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      toast(`Exported ${threads.length} comment${threads.length === 1 ? '' : 's'}`);
+    } catch (err) { toast(err.message, true); }
+    btn.disabled = false;
+  });
+}
+
+function exportTable(threads) {
+  const when = (ts) => new Date(ts).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const columns = [
+    ['#', 6], ['Status', 14], ['Priority', 10], ['Page', 26], ['Comment', 60], ['Original text', 34], ['Suggested text', 34],
+    ['Author', 20], ['From', 9], ['Assignee', 20], ['Labels', 22], ['Replies', 50], ['Files', 7], ['Visibility', 11],
+    ['Device', 10], ['Browser', 16], ['OS', 14], ['Screen size', 13],
+    ['Created', 17, 'date'], ['Last updated', 17, 'date'], ['Resolved', 17, 'date'], ['Open comment', 16, 'link'],
+  ].map(([title, width, type]) => ({ title, width, type }));
+  const rows = threads.map((t) => {
+    const [first = {}, ...replies] = t.comments;
+    return [
+      t.number, STATUS[t.status] || t.status, PRIORITY[t.priority] || '', pageName(t.page_path), first.body || '',
+      t.original_text || '', t.kind === 'text' ? (t.suggested_text || '(remove this text)') : '',
+      first.author_name || '', first.is_guest ? 'Client' : 'Team', t.assignee_name || '', t.labels.join(', '),
+      replies.map((c) => `${c.author_name} (${when(c.created_at)}): ${c.body}`).join('\n'), t.file_count || '',
+      t.visibility === 'private' ? 'Private' : 'Public', BP_LABEL[t.breakpoint] || 'Desktop', t.browser || '', t.os || '', screenSize(t),
+      t.created_at, t.updated_at, t.status === 'resolved' ? t.resolved_at : null,
+      { text: 'Open comment', url: `${location.origin}/app/c/${cfg.canvasId}?comment=${t.number}` },
+    ];
+  });
+  return { columns, rows };
 }
 
 // ---------- detail ----------
@@ -686,6 +787,8 @@ function openThread(id, { fromPin = false } = {}) {
   if (t.page_path !== state.path) {
     state.pendingFocus = id;
     loadFrame(t.page_path);
+  } else if (!state.ready) {
+    state.pendingFocus = id; // the page is still loading
   } else if (!fromPin) {
     toFrame({ type: 'tc:focus', id });
   }
@@ -792,10 +895,13 @@ function withMentions(text) {
 
 function propsHtml(t) {
   if (!isTeam) return `<div class="dt-props"><span>Status</span><span class="st-tag"><i class="st-dot s-${esc(t.status)}"></i>${STATUS[t.status]}</span>
+    ${t.priority ? `<span>Priority</span>${prioTag(t.priority)}` : ''}
     ${t.labels.length ? `<span>Labels</span><span class="dt-labels">${t.labels.map((l) => labelChip(l)).join('')}</span>` : ''}</div>`;
   return `<div class="dt-props">
     <span>Status</span>
     <select class="select" data-prop="status">${STATUS_KEYS.map((k) => option(k, STATUS[k], t.status)).join('')}</select>
+    <span>Priority</span>
+    <select class="select" data-prop="priority">${option('', 'Not set', t.priority || '')}${PRIORITY_KEYS.map((k) => option(k, PRIORITY[k], t.priority || '')).join('')}</select>
     <span>Assignee</span>
     <select class="select" data-prop="assignee_id">${option('', 'Unassigned', t.assignee_id || '')}${state.team.map((u) => option(u.id, u.name, t.assignee_id || '')).join('')}</select>
     <span>Visibility</span>
@@ -808,6 +914,21 @@ function propsHtml(t) {
       <button type="button" class="lbl-add" data-act="labels" aria-haspopup="dialog" aria-label="Add or remove labels"><svg class="ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${t.labels.length ? '' : '<span>Add label</span>'}</button>
     </span>
   </div>`;
+}
+
+const screenSize = (t) => (t.viewport_w ? `${t.viewport_w}${t.viewport_h ? `×${t.viewport_h}` : 'px wide'}` : '');
+
+/** "Comment left on": page, browser, OS and screen size. The server only sends these to the team. */
+function leftOnHtml(t) {
+  if (!isTeam) return '';
+  const who = [t.browser, t.os].filter(Boolean).join(' · ');
+  const size = [BP_LABEL[t.breakpoint] || 'Desktop', screenSize(t)].filter(Boolean).join(' · ');
+  return `<section class="dt-left" aria-label="Comment left on">
+      <small>Comment left on</small>
+      <a href="${esc(cfg.origin + t.page_path)}" target="_blank" rel="noopener" title="${esc(t.page_title || t.page_path)}">${esc(pageName(t.page_path))}</a>
+      ${who ? `<span>${esc(who)}</span>` : ''}
+      <span>${esc(size)}</span>
+    </section>`;
 }
 
 function renderDetail(fresh = false) {
@@ -854,15 +975,15 @@ function renderDetail(fresh = false) {
   if (!labelPop.hidden) renderLabelPop();
 
   const shotHtml = t.screenshot ? `<figure class="dt-shot">
-      <button type="button" data-view="${esc(t.screenshot.id)}" aria-label="View screenshot of comment #${t.number}">
-        <img src="${esc(fileUrl(t.screenshot))}" alt="Screenshot of the page where comment #${t.number} was left" decoding="async" /></button>
-      <figcaption>Screenshot · ${esc(t.page_path)}</figcaption></figure>` : '';
+      <button type="button" class="${t.focus ? 'zoomed' : ''}" data-view="${esc(t.screenshot.id)}" aria-label="View full screenshot of comment #${t.number}">
+        ${shotImg(t, 16 / 10, `Screenshot of what comment #${t.number} points at`)}</button>
+      <figcaption>${t.focus ? 'Click for the full screenshot' : `Screenshot · ${esc(t.page_path)}`}</figcaption></figure>` : '';
   const diffHtml = t.kind === 'text' ? `<section class="tc-diff" aria-label="Suggested text change">
       <div class="tc-diff-head">${PEN}<b>Text change</b><button type="button" class="btn btn-ghost btn-sm" data-copy-text>Copy new text</button></div>
       <div class="tc-old"><small>Original</small><p>${esc(t.original_text || '')}</p></div>
       <div class="tc-new"><small>Suggested</small><p>${t.suggested_text ? esc(t.suggested_text) : '<i>Remove this text</i>'}</p></div>
     </section>` : '';
-  detail.querySelector('.dt-comments').innerHTML = diffHtml + shotHtml + t.comments.map((c) => `
+  detail.querySelector('.dt-comments').innerHTML = diffHtml + shotHtml + leftOnHtml(t) + t.comments.map((c) => `
     <div class="cm ${c.is_guest ? 'guest' : ''}">
       <span class="cm-av">${esc(initials(c.author_name))}</span>
       <div>
@@ -1232,6 +1353,7 @@ detail.addEventListener('change', async (e) => {
   const value = e.target.value;
   try {
     if (prop === 'status') await patchThread(t, { status: value }, `#${t.number} → ${STATUS[value]}`);
+    if (prop === 'priority') await patchThread(t, { priority: value || null }, value ? `#${t.number} → ${PRIORITY[value]} priority` : `#${t.number} priority cleared`);
     if (prop === 'assignee_id') {
       const who = state.team.find((u) => u.id === value)?.name;
       await patchThread(t, { assignee_id: value || null }, who ? `Assigned to ${who}` : 'Unassigned');
@@ -1358,7 +1480,13 @@ if (isTeam) {
 setMode('comment');
 setTimeout(() => modeHint.classList.add('fade'), 5000);
 loadFrame(cfg.startPath || '/');
-loadThreads().catch((err) => toast(err.message, true));
+loadThreads().then(() => {
+  // Links from the Excel export: /app/c/:id?comment=12
+  const n = Number(new URLSearchParams(location.search).get('comment'));
+  const t = n && state.threads.find((x) => x.number === n);
+  if (t) openThread(t.id);
+  else if (n) toast(`Comment #${n} was deleted`, true);
+}).catch((err) => toast(err.message, true));
 loadTeam().catch(() => {});
 
 // Light polling keeps everyone in sync without websockets.

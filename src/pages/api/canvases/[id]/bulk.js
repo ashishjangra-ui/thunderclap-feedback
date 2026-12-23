@@ -8,7 +8,7 @@ const MAX = 2000;
 
 /**
  * POST /api/canvases/:id/bulk — act on many threads at once (team only).
- * { ids: [...], status?, assignee_id?, visibility?, labels?, read?: true|false, delete?: true }
+ * { ids: [...], status?, priority?, assignee_id?, visibility?, labels?, read?: true|false, delete?: true }
  * Ids are passed as one JSON parameter (json_each) so D1's bound-parameter limit never bites,
  * and every statement is scoped to this canvas so foreign ids are ignored.
  */
