@@ -385,12 +385,11 @@ function prioTag(p) {
   return PRIORITY[p] ? `<span class="pr-tag pr-${p}" title="${PRIORITY[p]} priority"><i></i>${PRIORITY[p]}</span>` : '';
 }
 
-/** Screenshot zoomed in on what the comment points at (older ones without that info show as they are). */
-function shotImg(t, aspect, alt, attrs = '') {
+/** The part of a screenshot (in its own px) that shows what the comment points at; null if that isn't known. */
+function shotCrop(t, aspect) {
   const { width: W, height: H } = t.screenshot;
   const f = t.focus;
-  const img = (style) => `<img src="${esc(fileUrl(t.screenshot))}" alt="${esc(alt)}" decoding="async" ${attrs}${style ? ` style="${style}"` : ''} />`;
-  if (!f || !W || !H) return img('');
+  if (!f || !W || !H) return null;
   const css = W / (t.viewport_w || W);          // screenshot pixels per page pixel
   const room = 56 * css;                        // keeps the pin in the picture
   const x1 = Math.min(f.x * W, f.px * W - room), x2 = Math.max((f.x + f.w) * W, f.px * W + room);
@@ -399,9 +398,16 @@ function shotImg(t, aspect, alt, attrs = '') {
   const h = w / aspect;
   // Centre on the marked area, or on the pin when that area is larger than the crop.
   const at = (lo, hi, pin, size, max) => Math.min(max - size, Math.max(0, (hi - lo <= size ? (lo + hi) / 2 : pin) - size / 2));
-  const left = at(x1, x2, f.px * W, w, W), top = at(y1, y2, f.py * H, h, H);
+  return { x: at(x1, x2, f.px * W, w, W), y: at(y1, y2, f.py * H, h, H), w, h };
+}
+
+/** Screenshot zoomed in on what the comment points at (older ones without that info show as they are). */
+function shotImg(t, aspect, alt, attrs = '') {
+  const { width: W, height: H } = t.screenshot;
+  const c = shotCrop(t, aspect);
   const pc = (n) => `${(n * 100).toFixed(2)}%`;
-  return img(`position:absolute;max-width:none;max-height:none;object-fit:fill;width:${pc(W / w)};height:${pc(H / h)};left:${pc(-left / w)};top:${pc(-top / h)}`);
+  const style = c ? ` style="position:absolute;max-width:none;max-height:none;object-fit:fill;width:${pc(W / c.w)};height:${pc(H / c.h)};left:${pc(-c.x / c.w)};top:${pc(-c.y / c.h)}"` : '';
+  return `<img src="${esc(fileUrl(t.screenshot))}" alt="${esc(alt)}" decoding="async" ${attrs}${style} />`;
 }
 
 function shortDate(ts) {
@@ -708,6 +714,8 @@ if (isTeam) {
 if (isTeam) {
   const btn = $('export-btn');
   const menu = $('export-menu');
+  let exportImages = true;
+  menu.addEventListener('change', (e) => { if (e.target.id === 'export-images') exportImages = e.target.checked; });
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     const open = menu.hidden;
@@ -715,7 +723,8 @@ if (isTeam) {
     if (open) {
       const all = state.threads.length, shown = filtered().length;
       menu.innerHTML = `<button type="button" data-export="all" ${all ? '' : 'disabled'}><span>All comments</span><span class="mono muted">${all}</span></button>
-        <button type="button" data-export="view" ${shown ? '' : 'disabled'}><span>Only what's listed now</span><span class="mono muted">${shown}</span></button>`;
+        <button type="button" data-export="view" ${shown ? '' : 'disabled'}><span>Only what's listed now</span><span class="mono muted">${shown}</span></button>
+        <label class="check menu-check"><input type="checkbox" id="export-images" ${exportImages ? 'checked' : ''} /> Include images</label>`;
     }
     menu.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
@@ -729,7 +738,8 @@ if (isTeam) {
       await loadThreads(); // export what's saved right now, not the last refresh
       const threads = which === 'all' ? [...state.threads].sort((a, b) => a.number - b.number) : filtered();
       const { makeXlsx } = await import('./xlsx.js');
-      const url = URL.createObjectURL(makeXlsx({ sheet: cfg.name, ...exportTable(threads) }));
+      const images = exportImages ? await loadExportImages(threads) : null;
+      const url = URL.createObjectURL(makeXlsx({ sheet: cfg.name, ...exportTable(threads, images) }));
       const a = document.createElement('a');
       const d = new Date();
       const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -737,27 +747,84 @@ if (isTeam) {
       a.download = `${cfg.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Canvas'} comments ${day}.xlsx`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      toast(`Exported ${threads.length} comment${threads.length === 1 ? '' : 's'}`);
+      toast(`Exported ${threads.length} comment${threads.length === 1 ? '' : 's'}${images?.failed ? `, ${images.failed} image${images.failed === 1 ? '' : 's'} could not be added` : ''}`, !!images?.failed);
     } catch (err) { toast(err.message, true); }
     btn.disabled = false;
   });
 }
 
-function exportTable(threads) {
+const SHEET_IMG = { w: 256, h: 160 };   // size in the sheet; stored at twice that so it stays sharp
+const MAX_ATTACHED = 3;                 // attached images per comment that go in the sheet
+
+/** Excel can't show WebP, so every picture is redrawn as a small JPEG. crop = null keeps the whole image. */
+async function toJpeg(file, crop, alt) {
+  const res = await fetch(fileUrl(file), { credentials: 'same-origin' });
+  if (!res.ok) throw new Error('Image not available');
+  const bmp = await createImageBitmap(await res.blob());
+  try {
+    const src = crop || { x: 0, y: 0, w: bmp.width, h: bmp.height };
+    const k = Math.min(SHEET_IMG.w / src.w, SHEET_IMG.h / src.h, 1);
+    const w = Math.max(1, Math.round(src.w * k)), h = Math.max(1, Math.round(src.h * k));
+    const sharp = Math.min(2, Math.max(1, src.w / w));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(w * sharp);
+    cv.height = Math.round(h * sharp);
+    const g = cv.getContext('2d');
+    g.fillStyle = '#fff'; // JPEG has no transparency
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(bmp, src.x, src.y, src.w, src.h, 0, 0, cv.width, cv.height);
+    const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.85));
+    return { jpeg: new Uint8Array(await blob.arrayBuffer()), w, h, alt };
+  } finally { bmp.close(); }
+}
+
+/** All pictures for the export, a few at a time: Map of thread id → { shot, attached: [] }. */
+async function loadExportImages(threads) {
+  const out = new Map();
+  const jobs = [];
+  out.failed = 0;
+  for (const t of threads) {
+    const slot = { shot: null, attached: [] };
+    out.set(t.id, slot);
+    if (t.screenshot) jobs.push(async () => { slot.shot = await toJpeg(t.screenshot, shotCrop(t, SHEET_IMG.w / SHEET_IMG.h), `Screenshot of comment #${t.number}`); });
+    t.comments.flatMap((c) => c.files || []).filter(isImage).slice(0, MAX_ATTACHED)
+      .forEach((f, i) => jobs.push(async () => { slot.attached[i] = await toJpeg(f, null, f.name || 'Attached image'); }));
+  }
+  let next = 0, done = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      try { await jobs[next++](); } catch { out.failed++; }
+      if (++done % 10 === 0) toast(`Adding images… ${done} of ${jobs.length}`);
+    }
+  };
+  if (jobs.length > 10) toast(`Adding images… 0 of ${jobs.length}`);
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return out;
+}
+
+function exportTable(threads, images = null) {
+  // Picture columns only when there is something to put in them.
+  const slots = images ? [...images.values()] : [];
+  const hasShots = slots.some((s) => s.shot);
+  const attCols = Math.max(0, ...slots.map((s) => s.attached.length));
   const when = (ts) => new Date(ts).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const columns = [
-    ['#', 6], ['Status', 14], ['Priority', 10], ['Page', 26], ['Comment', 60], ['Original text', 34], ['Suggested text', 34],
-    ['Author', 20], ['From', 9], ['Assignee', 20], ['Labels', 22], ['Replies', 50], ['Files', 7], ['Visibility', 11],
+    ['#', 6], ['Status', 14], ['Priority', 10], ['Page', 26], ['Comment', 60], ...(hasShots ? [['Screenshot', 38, 'image']] : []), ['Original text', 34], ['Suggested text', 34],
+    ['Author', 20], ['From', 9], ['Assignee', 20], ['Labels', 22], ['Replies', 50], ['Files', 7],
+    ...Array.from({ length: attCols }, (_, i) => [attCols > 1 ? `Attached image ${i + 1}` : 'Attached image', 38, 'image']), ['Visibility', 11],
     ['Device', 10], ['Browser', 16], ['OS', 14], ['Screen size', 13],
     ['Created', 17, 'date'], ['Last updated', 17, 'date'], ['Resolved', 17, 'date'], ['Open comment', 16, 'link'],
   ].map(([title, width, type]) => ({ title, width, type }));
   const rows = threads.map((t) => {
     const [first = {}, ...replies] = t.comments;
+    const pic = images?.get(t.id);
     return [
-      t.number, STATUS[t.status] || t.status, PRIORITY[t.priority] || '', pageName(t.page_path), first.body || '',
+      t.number, STATUS[t.status] || t.status, PRIORITY[t.priority] || '', pageName(t.page_path), first.body || '', ...(hasShots ? [pic?.shot] : []),
       t.original_text || '', t.kind === 'text' ? (t.suggested_text || '(remove this text)') : '',
       first.author_name || '', first.is_guest ? 'Client' : 'Team', t.assignee_name || '', t.labels.join(', '),
       replies.map((c) => `${c.author_name} (${when(c.created_at)}): ${c.body}`).join('\n'), t.file_count || '',
+      ...Array.from({ length: attCols }, (_, i) => pic?.attached[i]),
       t.visibility === 'private' ? 'Private' : 'Public', BP_LABEL[t.breakpoint] || 'Desktop', t.browser || '', t.os || '', screenSize(t),
       t.created_at, t.updated_at, t.status === 'resolved' ? t.resolved_at : null,
       { text: 'Open comment', url: `${location.origin}/app/c/${cfg.canvasId}?comment=${t.number}` },
