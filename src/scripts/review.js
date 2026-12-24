@@ -13,7 +13,6 @@ const frameWrap = $('frame-wrap');
 const loading = $('frame-loading');
 const list = $('thread-list');
 const detail = $('thread-detail');
-const pathLabel = $('rv-path');
 const modeHint = $('mode-hint');
 const sidebar = $('sidebar');
 const filterPanel = $('filter-panel');
@@ -221,9 +220,7 @@ window.addEventListener('message', async (e) => {
     case 'tc:ready': {
       state.ready = true;
       state.path = normPath(d.path);
-      pathLabel.textContent = state.path === '/' ? new URL(cfg.url).hostname : state.path;
       state.title = d.title || '';
-      pathLabel.title = state.title;
       loading.hidden = true;
       toFrame({ type: 'tc:mode', mode: state.mode });
       state.drafting = false;
