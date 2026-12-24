@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { handler, json, readJson, str, num, randomId, now, normPath, HttpError } from '../../../../lib/util.js';
 import { canvasAccess, viewer } from '../../../../lib/access.js';
-import { listThreads, getThread } from '../../../../lib/threads.js';
+import { listThreads, getThread, workflowFields } from '../../../../lib/threads.js';
 import { eventStmt } from '../../../../lib/activity.js';
 import { labelsForCanvas } from '../../../../lib/labels.js';
 
@@ -61,16 +61,19 @@ export const POST = handler(async ({ params, request, locals }) => {
   const breakpoint = BREAKPOINTS.has(b.breakpoint) ? b.breakpoint : 'desktop';
   // Team members may post a private (team-only) comment; client comments are always public.
   const visibility = role === 'team' && b.visibility === 'private' ? 'private' : 'public';
+  const labels = role === 'team' && b.labels !== undefined
+    ? (await workflowFields(env.DB, { labels: b.labels }, canvas)).labels
+    : '[]';
 
   // Number is assigned inside the INSERT so concurrent pins don't collide in practice.
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO threads (id, canvas_id, number, page_path, selector, x_pct, y_pct, doc_x, doc_y, viewport_w, breakpoint, status, visibility, kind, original_text, suggested_text, viewport_h, page_title, browser, os, focus, created_at, updated_at)
-       VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM threads WHERE canvas_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO threads (id, canvas_id, number, page_path, selector, x_pct, y_pct, doc_x, doc_y, viewport_w, breakpoint, status, visibility, labels, kind, original_text, suggested_text, viewport_h, page_title, browser, os, focus, created_at, updated_at)
+       VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM threads WHERE canvas_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(
       threadId, canvas.id, canvas.id, normPath(a.page_path),
       str(a.selector, { max: 2000 }) || null, clamp(num(a.x_pct)), clamp(num(a.y_pct)),
-      docX, docY, Math.round(num(a.viewport_w, 0)) || null, breakpoint, visibility,
+      docX, docY, Math.round(num(a.viewport_w, 0)) || null, breakpoint, visibility, labels,
       tc ? 'text' : 'comment', original, tc ? (suggested || '') : null,
       Math.round(num(a.viewport_h, 0)) || null, info(client.page_title, 200), info(client.browser, 60), info(client.os, 60),
       cleanFocus(a.focus), t, t
@@ -80,6 +83,7 @@ export const POST = handler(async ({ params, request, locals }) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(randomId(), threadId, author.userId, author.name, author.email, author.guest, text, t),
     eventStmt(env.DB, threadId, author, 'created', t),
+    ...JSON.parse(labels).map((l) => eventStmt(env.DB, threadId, author, 'label_add', t, { to: l })),
     ...(author.userId
       ? [env.DB.prepare('INSERT OR REPLACE INTO thread_reads (user_id, thread_id, read_at) VALUES (?, ?, ?)').bind(author.userId, threadId, t)]
       : []),

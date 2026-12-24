@@ -29,7 +29,7 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   }
 
   if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
-    if (!locals.user) return ctx.redirect('/login?next=' + encodeURIComponent(url.pathname));
+    if (!locals.user) return ctx.redirect('/login?next=' + encodeURIComponent(url.pathname + url.search));
   }
 
   const res = await next();

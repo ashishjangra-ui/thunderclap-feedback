@@ -29,6 +29,13 @@ Team / client browser
 - **Text changes:** in Comment mode, select any text on the page to suggest new copy.
   The thread shows the original (struck through) and the suggestion, with "Copy new text".
 - **@mentions:** type `@` in a comment or reply to pick a team member or client by name.
+- **Comment popup:** attach files, add labels and choose Public or Private before posting (labels and private are
+  team only). Clicking outside closes it and keeps what was typed for the next popup on that page.
+- **Editing:** team members can reword their own comments. An "(edited)" mark shows, and the old text goes in the activity log.
+- **Comment links:** opening a comment puts `?comment=12` in the address bar; copy it to link straight to that comment.
+- **Page groups:** the sidebar groups comments by page with a count for each. The page on screen comes first.
+- **Any screen width:** drag the edges of the site, type a width, or pick a breakpoint or device. Widths beyond
+  your screen are scaled to fit. A comment is filed as Desktop from 992px, Tablet from 768px, Mobile below that.
 - **Finish review:** clients click "Finish review" on the share link when they're done.
   The team gets one email summary and a "Client reviews" list on the canvas.
 - **Project folders:** group canvases by project; each canvas sits in at most one folder.
@@ -36,7 +43,7 @@ Team / client browser
   priority. The team sets both; clients can see them.
 - **Screenshots** dim the page and outline the exact element or text a comment is about.
 - **Comment left on:** page, browser, OS and screen size of each comment (team only).
-- **Activity log:** every comment lists who changed its status, priority, assignee, visibility or labels, and
+- **Activity log:** every comment lists who changed its status, priority, assignee, visibility, labels or text, and
   when. Clients see only created, status, priority and label entries.
 - **Excel export:** download all comments, or just the filtered list, as .xlsx, with the screenshot and up to
   three attached images per comment inside the rows (can be switched off).

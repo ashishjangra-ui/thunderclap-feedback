@@ -2,7 +2,7 @@ import { HttpError, str } from './util.js';
 import { filesForCanvasStmt, filesForThreadStmt } from './files.js';
 import { ensureLabels } from './labels.js';
 
-const COMMENT_COLS = 'c.id, c.thread_id, c.author_name, c.is_guest, c.body, c.created_at, c.user_id';
+const COMMENT_COLS = 'c.id, c.thread_id, c.author_name, c.is_guest, c.body, c.created_at, c.edited_at, c.user_id';
 // read_at is per signed-in user (0 when there is none, i.e. guests).
 const THREAD_COLS = `t.*, u.name AS assignee_name, COALESCE(r.read_at, 0) AS read_at`;
 const THREAD_FROM = `threads t

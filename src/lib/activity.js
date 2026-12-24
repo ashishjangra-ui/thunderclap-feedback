@@ -1,6 +1,6 @@
 /** The activity log of a comment. Statements run in the same batch as the change, so the two can't drift apart. */
 
-// What a client can already see on a comment. Assignee, visibility and deleted replies are for the team.
+// What a client can already see on a comment. Assignee, visibility, edits (with the old text) and deleted replies are for the team.
 const GUEST_TYPES = ['created', 'status', 'priority', 'label_add', 'label_remove'];
 
 const INSERT = 'INSERT INTO thread_events (thread_id, user_id, actor_name, is_guest, type, from_val, to_val, created_at)';

@@ -45,6 +45,11 @@ const STATUSES = [
   ['in_review', 'In Review'],
   ['resolved', 'Resolved'],
 ];
+// Each width appears once: the list shows whichever entry matches the current width.
+const SIZES = [
+  ['Breakpoints', [[1920, '1920 · Large desktop'], [1440, '1440 · Desktop'], [1280, '1280 · Laptop'], [991, '991 · Tablet'], [767, '767 · Mobile landscape'], [478, '478 · Mobile portrait']]],
+  ['Devices', [[1024, 'iPad Pro'], [820, 'iPad Air'], [768, 'iPad'], [430, 'iPhone Pro Max'], [412, 'Google Pixel'], [393, 'iPhone 15 Pro'], [390, 'iPhone 14'], [375, 'iPhone SE / X'], [360, 'Samsung Galaxy']]],
+];
 ---
 <div class="review" data-role={role}>
   <header class="rv-top">
@@ -54,7 +59,7 @@ const STATUSES = [
         <span id="count-badge">0</span>
       </button>
       {isTeam
-        ? <a class="btn btn-ghost btn-sm back" href="/app" aria-label="Back to canvases"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></a>
+        ? <a class="btn btn-ghost btn-sm home" href="/app" title="Home: all canvases" aria-label="Home: all canvases"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10.5 9-7.5 9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg></a>
         : <img class="rv-logo" src="/logo.svg" alt="Thunderclap" width="205" height="21" />}
       <div class="rv-title">
         <strong>{canvas.name}</strong>
@@ -68,9 +73,19 @@ const STATUSES = [
         <button class="seg-btn active" data-mode="comment" type="button" title="Click to comment (C)"><span class="dot"></span>Comment</button>
       </div>
       <div class="seg" role="group" aria-label="Screen size">
-        <button class="seg-btn icon active" data-bp="desktop" type="button" title="Desktop"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
-        <button class="seg-btn icon" data-bp="tablet" type="button" title="Tablet (768px)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/></svg></button>
-        <button class="seg-btn icon" data-bp="mobile" type="button" title="Mobile (390px)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></button>
+        <button class="seg-btn icon active" data-bp="desktop" type="button" title="Desktop (fits your screen)" aria-label="Desktop"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
+        <button class="seg-btn icon" data-bp="tablet" type="button" title="Tablet (768px)" aria-label="Tablet"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/></svg></button>
+        <button class="seg-btn icon" data-bp="mobile" type="button" title="Mobile (390px)" aria-label="Mobile"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></button>
+      </div>
+      <div class="bp-size">
+        <label class="bp-px"><input id="bp-width" type="text" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Screen width in pixels" /><span>px</span></label>
+        <select class="select" id="bp-preset" aria-label="Screen size preset">
+          <option value="">Fit to screen</option>
+          <option value="custom" hidden>Custom</option>
+          {SIZES.map(([group, items]) => (
+            <optgroup label={group}>{items.map(([w, label]) => <option value={w}>{label}</option>)}</optgroup>
+          ))}
+        </select>
       </div>
     </div>
 
@@ -87,16 +102,13 @@ const STATUSES = [
   <div class="rv-body">
     <aside class="sidebar" id="sidebar">
       <div class="sb-top">
-        <div class="sb-title">
-          <strong>Comments</strong><span class="pill mono" id="total-count">0</span>
-          <span class="grow"></span>
+        <div class="sb-search">
+          <label class="search">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="search" type="search" placeholder="Search comments…" aria-label="Search comments" autocomplete="off" />
+          </label>
           <button class="btn btn-ghost btn-sm sb-close" id="sidebar-close" type="button" aria-label="Hide comments"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </div>
-
-        <label class="search">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="search" type="search" placeholder="Search comments…" autocomplete="off" />
-        </label>
 
         <div class="sb-label-row">
           <span class="sb-label">Status</span>
@@ -120,7 +132,6 @@ const STATUSES = [
               <button type="button" data-sort="newest">Newest first</button>
               <button type="button" data-sort="oldest">Oldest first</button>
               <button type="button" data-sort="priority">By priority</button>
-              <button type="button" data-sort="page">By page</button>
               <button type="button" data-sort="number">By number</button>
             </div>
           </div>
@@ -213,45 +224,6 @@ const STATUSES = [
         <div class="fp-foot"><button class="btn btn-primary btn-sm" id="filter-done" type="button">Done</button></div>
       </div>
 
-      {isTeam && (
-        <div class="bulk" id="bulk" hidden>
-          <div class="bulk-head">
-            <label class="check strong"><input type="checkbox" id="bulk-all" /> Select all <span class="mono muted" id="bulk-total">(0)</span></label>
-            <span class="grow"></span>
-            <span class="mono muted" id="bulk-count">0 selected</span>
-            <button class="btn btn-ghost btn-sm" id="bulk-close" type="button" aria-label="Exit selection"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
-          </div>
-          <div class="bulk-grid">
-            <select class="select" id="bulk-status" aria-label="Change status to">
-              <option value="">Change status…</option>
-              {STATUSES.map(([k, label]) => <option value={k}>{label}</option>)}
-            </select>
-            <select class="select" id="bulk-prio" aria-label="Priority">
-              <option value="">Priority…</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-              <option value="__none">Clear priority</option>
-            </select>
-            <select class="select" id="bulk-assign" aria-label="Assign to"></select>
-            <select class="select" id="bulk-vis" aria-label="Visibility">
-              <option value="">Visibility…</option>
-              <option value="public">Public</option>
-              <option value="private">Private (team only)</option>
-            </select>
-            <select class="select" id="bulk-read" aria-label="Read state">
-              <option value="">Read state…</option>
-              <option value="read">Mark as read</option>
-              <option value="unread">Mark as unread</option>
-            </select>
-          </div>
-          <div class="bulk-actions">
-            <button class="btn btn-primary btn-sm" id="bulk-apply" type="button" disabled>Apply</button>
-            <button class="link-btn danger" id="bulk-delete" type="button" disabled>Delete selected</button>
-          </div>
-        </div>
-      )}
-
       <div class="sb-list" id="thread-list"></div>
       <div class="sb-detail" id="thread-detail" hidden></div>
     </aside>
@@ -264,6 +236,8 @@ const STATUSES = [
           sandbox={sandbox}
           referrerpolicy="no-referrer"
         ></iframe>
+        <span class="rs-handle rs-l" data-rs="-1" title="Drag to change the width"></span>
+        <span class="rs-handle rs-r" data-rs="1" title="Drag to change the width"></span>
         <div class="frame-loading" id="frame-loading">
           <span class="spinner"></span>
           <span class="mono">Loading {site.hostname}…</span>
@@ -272,6 +246,43 @@ const STATUSES = [
       <div class="mode-hint" id="mode-hint">Click to comment, or select text to suggest a change · <kbd>C</kbd> toggles</div>
     </section>
   </div>
+
+  {isTeam && (
+    <div class="bulk" id="bulk" role="dialog" aria-label="Change selected comments" hidden>
+      <div class="bulk-head" id="bulk-drag">
+        <svg class="ic bulk-grip" viewBox="0 0 12 18" width="12" height="18" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/><circle cx="3" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="3" cy="15" r="1.5"/><circle cx="9" cy="15" r="1.5"/></svg>
+        <span id="bulk-count" aria-live="polite">0 comments selected</span>
+        <button class="btn btn-ghost btn-sm" id="bulk-close" type="button" aria-label="Exit selection"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <button class="link-btn" id="bulk-all" type="button">Select all</button>
+      <label class="bulk-field"><span class="sb-label">Change status to</span>
+        <select class="select" id="bulk-status">
+          <option value="">Select a status</option>
+          {STATUSES.map(([k, label]) => <option value={k}>{label}</option>)}
+        </select>
+      </label>
+      <label class="bulk-field"><span class="sb-label">Set priority to</span>
+        <select class="select" id="bulk-prio">
+          <option value="">Select a priority</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+          <option value="__none">Clear priority</option>
+        </select>
+      </label>
+      <label class="bulk-field"><span class="sb-label">Assign to</span>
+        <select class="select" id="bulk-assign"></select>
+      </label>
+      <div class="bulk-field" role="group" aria-label="Update visibility"><span class="sb-label">Update visibility</span>
+        <div class="bulk-vis">
+          <label class="check"><input type="checkbox" data-bulk-vis="private" /> Private</label>
+          <label class="check"><input type="checkbox" data-bulk-vis="public" /> Public</label>
+        </div>
+      </div>
+      <button class="btn btn-primary" id="bulk-apply" type="button" disabled>Confirm</button>
+      <p class="bulk-or">or <button class="link-btn danger" id="bulk-delete" type="button" disabled>Delete comments</button></p>
+    </div>
+  )}
 </div>
 
 <dialog class="modal" id="guest-dialog">
@@ -360,8 +371,8 @@ const STATUSES = [
   .rv-left { flex: 1 1 0; }
   .rv-right { flex: 1 1 0; justify-content: flex-end; }
   .rv-logo { height: 12px; width: auto; margin-right: 8px; }
-  .back { font-size: 18px; padding: 6px 10px; }
-  .rv-title { display: grid; min-width: 0; line-height: 1.25; }
+  .home { padding: 8px 9px; color: var(--text); }
+  .rv-title { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; line-height: 1.25; }
   .rv-title strong { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .rv-title span { font-size: 12px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -375,12 +386,26 @@ const STATUSES = [
 
   /* sidebar on the left, canvas on the right */
   .rv-body { display: grid; grid-template-columns: 340px 1fr; min-height: 0; }
-  .stage { position: relative; background: var(--bg-deep); background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; overflow: auto; display: flex; justify-content: center; min-height: 0; }
-  .frame-wrap { position: relative; width: 100%; height: 100%; background: #fff; transition: width .25s ease; }
-  .frame-wrap[data-bp="tablet"] { width: 768px; height: calc(100% - 40px); margin: 20px 0; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); flex: none; }
-  .frame-wrap[data-bp="mobile"] { width: 390px; height: min(calc(100% - 40px), 844px); margin: 20px 0; border-radius: 24px; overflow: hidden; box-shadow: var(--shadow); flex: none; }
+  .stage { position: relative; background: var(--bg-deep); background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; overflow: hidden; display: flex; justify-content: center; min-height: 0; padding-right: 16px; }
+  .stage.has-size { padding-right: 0; }
+  .frame-wrap { position: relative; width: 100%; height: 100%; background: #fff; flex: none; }
+  /* A chosen width: centred, with drag handles beside it. Widths beyond the screen are scaled by --s. */
+  .frame-wrap.sized { height: calc(100% - 32px); margin: 16px 0; box-shadow: var(--shadow); }
+  .sized #site-frame { height: calc(100% / var(--s, 1)); transform: scale(var(--s, 1)); transform-origin: 0 0; }
+  .rs-handle { position: absolute; top: 0; bottom: 0; width: 16px; cursor: ew-resize; touch-action: none; display: grid; place-items: center; }
+  .rs-handle::before { content: ''; width: 5px; height: 48px; border-radius: 99px; background: var(--muted-2); transition: background .15s, height .15s; }
+  .rs-handle:hover::before, .resizing .rs-handle::before { background: var(--green-sea); height: 72px; }
+  .rs-l { right: 100%; } .rs-r { left: 100%; }
+  .frame-wrap:not(.sized) .rs-l { display: none; }
+  .resizing { cursor: ew-resize; user-select: none; }
+  .resizing #site-frame { pointer-events: none; }
+  .bp-size { display: flex; align-items: center; gap: 6px; }
+  .bp-px { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted-2); }
+  .bp-px input { width: 54px; padding: 6px 4px; text-align: center; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; outline: 0; }
+  .bp-px input:focus { border-color: var(--green-sea); }
+  .bp-size .select { width: 148px; padding: 6px 30px 6px 10px; font-size: 13px; }
   .frame-wrap.commenting { box-shadow: inset 0 0 0 2px var(--green-sea); }
-  .frame-wrap.commenting[data-bp="tablet"], .frame-wrap.commenting[data-bp="mobile"] { box-shadow: 0 0 0 2px var(--green-sea), var(--shadow); }
+  .frame-wrap.commenting.sized { box-shadow: 0 0 0 2px var(--green-sea), var(--shadow); }
   #site-frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
   .frame-loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--bg); color: var(--muted); font-size: 13px; }
   .frame-loading.slow::after { content: 'This is taking a while — the site may be slow or blocking automated requests.'; max-width: 340px; text-align: center; color: var(--muted-2); font-size: 13px; }
@@ -393,8 +418,8 @@ const STATUSES = [
   .sidebar { border-right: 1px solid var(--border-soft); background: var(--bg); display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
   .sidebar > .sb-list { flex: 1; }
   .sb-top { display: grid; gap: 10px; padding: 12px 12px 10px; border-bottom: 1px solid var(--border-soft); }
-  .sb-title { display: flex; align-items: center; gap: 8px; }
-  .sb-title strong { font-size: 15px; font-weight: 600; }
+  .sb-search { display: flex; align-items: center; gap: 6px; }
+  .sb-search .search { flex: 1; min-width: 0; }
   .pill { font-size: 11px; background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 2px 7px; }
   .sb-close { display: none; }
   .search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 10px; color: var(--muted-2); background: var(--bg); }
@@ -410,7 +435,6 @@ const STATUSES = [
   .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .st-chip { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text-2); font-size: 13px; cursor: pointer; text-align: left; }
   .st-chip:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .bulk-grid .select:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .st-chip:hover { border-color: var(--muted-2); }
   .st-chip[aria-pressed="true"] { background: var(--surface); border-color: var(--text); color: var(--text); font-weight: 600; }
   .st-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -448,26 +472,37 @@ const STATUSES = [
   .fp-group { display: grid; gap: 8px; }
   .fp-checks { display: flex; gap: 18px; }
   .fp-range { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .filter-panel .select, .filter-panel .input, .bulk .select { padding: 8px 10px; font-size: 13px; }
+  .filter-panel .input { padding: 8px 10px; font-size: 13px; }
+  .filter-panel .select { padding: 8px 32px 8px 10px; font-size: 13px; }
 
-  .bulk { display: grid; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border-soft); background: var(--surface); }
-  .bulk-head { display: flex; align-items: center; gap: 8px; }
-  .bulk-head .btn { padding: 4px 8px; }
-  .bulk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .bulk-actions { display: flex; align-items: center; justify-content: space-between; }
+  /* floating "change selected comments" popup; drag it by its header */
+  .bulk { position: fixed; z-index: 45; left: 356px; top: 76px; width: 260px; max-height: calc(100dvh - 16px); overflow-y: auto; display: grid; gap: 16px; padding: 8px 20px 18px; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); }
+  .bulk-head { display: flex; align-items: center; gap: 10px; margin: 0 -12px -12px -8px; padding: 6px 0; font-size: 14px; cursor: grab; touch-action: none; user-select: none; }
+  .bulk-head:active { cursor: grabbing; }
+  .bulk-head #bulk-count { flex: 1; }
+  .bulk-head .btn { padding: 6px 8px; }
+  .bulk-grip { color: var(--muted-2); }
+  .bulk #bulk-all { justify-self: start; }
+  .bulk-field { display: grid; gap: 8px; }
+  .bulk .select { padding: 9px 34px 9px 12px; font-size: 14px; }
+  .bulk-vis { display: grid; grid-template-columns: 1fr 1fr; }
+  .bulk #bulk-apply { justify-self: start; }
+  .bulk-or { font-size: 13px; color: var(--muted); }
   .muted { color: var(--muted); }
 
-  .sb-list { overflow-y: auto; padding: 6px 8px 16px; display: grid; gap: 4px; align-content: start; min-height: 0; }
+  .sb-list { overflow-y: auto; padding: 0 8px 16px; display: grid; gap: 4px; align-content: start; min-height: 0; }
   .sb-empty { padding: 32px 16px; text-align: center; color: var(--muted-2); font-size: 14px; display: grid; gap: 8px; }
   .sb-empty strong { color: var(--text); font-weight: 500; font-size: 15px; }
-  .grp { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; padding: 10px 6px 4px; font: 600 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); cursor: pointer; text-align: left; }
+  .grp { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; border-radius: 6px; background: var(--bg); padding: 11px 6px; font: 600 11px/1.2 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); cursor: pointer; text-align: left; position: sticky; top: 0; z-index: 2; min-width: 0; }
+  .grp:hover { background: var(--surface); }
+  .grp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grp .caret { transition: transform .15s; display: inline-flex; }
   .ic { flex: none; display: block; }
   #open-btn .ic { display: inline-block; vertical-align: -2px; }
   .lbl button, .cm-file-del, .att-chip button { display: inline-grid; place-items: center; }
   .lightbox .lb-nav { display: grid; place-items: center; }
   .grp.collapsed .caret { transform: rotate(-90deg); }
-  .grp .n { color: var(--muted-2); font-weight: 500; }
+  .grp .n { flex: none; background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 3px 7px; letter-spacing: 0; text-transform: none; }
 
   .th-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 10px; border-radius: 10px; border: 1px solid var(--border-soft); background: var(--bg); cursor: pointer; text-align: left; width: 100%; position: relative; }
   .th-item:hover { border-color: var(--border); background: var(--bg-2); }
@@ -483,6 +518,7 @@ const STATUSES = [
   .th-item.unread .th-num::after { content: ''; position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--red); border: 2px solid var(--bg); }
   .th-main { min-width: 0; display: grid; gap: 3px; }
   .th-meta { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted-2); min-width: 0; }
+  .th-meta time { white-space: nowrap; }
   .th-meta b { color: var(--text); font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .th-meta .end { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; flex: none; }
   .th-body { font-size: 13.5px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
@@ -540,7 +576,11 @@ const STATUSES = [
   .assignee { width: 20px; height: 20px; border-radius: 50%; background: var(--text); color: var(--bg); font: 600 9px/20px var(--mono); text-align: center; }
   .guest-tag { font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--yellow); border: 1px solid currentColor; border-radius: 999px; padding: 3px 6px; flex: none; }
 
-  .sb-detail { position: absolute; inset: 0; overflow: hidden; background: var(--bg); display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; z-index: 20; }
+  .sb-detail { position: absolute; inset: 0; overflow: hidden; background: var(--bg); display: grid; grid-template-rows: auto auto auto 1fr auto; min-height: 0; z-index: 20; }
+  .dt-nav { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; border-bottom: 1px solid var(--border-soft); }
+  .dt-nav .btn { padding: 6px 8px; gap: 4px; }
+  .dt-step { display: flex; align-items: center; gap: 2px; font-size: 13px; color: var(--text); }
+  .dt-step span { min-width: 58px; text-align: center; }
   .dt-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border-soft); min-width: 0; }
   .dt-head > .btn { flex: none; }
   .dt-head .icon-btn { padding: 7px; color: var(--muted); }
@@ -555,7 +595,7 @@ const STATUSES = [
   .dt-head .grow span { font-size: 12px; color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dt-props { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px 10px; align-items: center; padding: 12px; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
   .dt-props > span { color: var(--muted); font-size: 12px; }
-  .dt-props .select { padding: 6px 9px; font-size: 13px; min-width: 0; width: 100%; }
+  .dt-props .select { padding: 6px 30px 6px 9px; font-size: 13px; min-width: 0; width: 100%; }
   .dt-labels { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
   .dt-labels .lbl button { border: 0; background: none; padding: 0; margin-left: 1px; color: var(--muted-2); cursor: pointer; line-height: 1; }
   .dt-labels .lbl button:hover { color: var(--red); }
@@ -567,12 +607,20 @@ const STATUSES = [
   .cm { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
   .cm-av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text); font: 500 11px var(--mono); }
   .cm.guest .cm-av { color: var(--yellow); }
-  .cm-head { display: flex; gap: 8px; align-items: center; font-size: 13px; flex-wrap: wrap; }
+  .cm-head { position: relative; display: flex; gap: 8px; align-items: center; font-size: 13px; flex-wrap: wrap; }
   .cm-head b { font-weight: 600; }
   .cm-head time { color: var(--muted-2); font-size: 12px; }
-  .cm-del { margin-left: auto; background: none; border: 0; color: var(--muted-2); cursor: pointer; font-size: 12px; padding: 0; opacity: 0; }
-  .cm:hover .cm-del { opacity: 1; }
+  .cm-acts { position: absolute; top: 0; right: 0; display: flex; gap: 10px; padding-left: 10px; background: var(--bg); opacity: 0; }
+  .cm:hover .cm-acts, .cm-acts:focus-within { opacity: 1; }
+  .cm-edited { font-size: 12px; color: var(--muted-2); }
+  .cm-edit { display: grid; gap: 8px; margin-top: 6px; }
+  .cm-edit .textarea { font-size: 14px; }
+  .cm-edit div { display: flex; justify-content: flex-end; gap: 6px; }
+  .cm-del { background: none; border: 0; color: var(--muted-2); cursor: pointer; font-size: 12px; padding: 0; }
+  @media (hover: none) { .cm-acts { position: static; margin-left: auto; opacity: 1; } }
   .cm-del:hover { color: var(--red); }
+  .cm-del[data-edit-cm]:hover { color: var(--accent); }
+  .ac-old { display: block; color: var(--muted); font-size: 12px; }
   .cm-body { font-size: 14px; color: var(--text-2); white-space: pre-wrap; word-break: break-word; margin-top: 4px; }
   .cm-body .mention { color: var(--accent); font-weight: 600; }
   /* finish review */
@@ -701,8 +749,9 @@ const STATUSES = [
   #count-badge { font-family: var(--mono); font-size: 11px; background: var(--green); color: var(--green-ink); border-radius: 999px; padding: 1px 6px; }
 
   @media (max-width: 1100px) {
-    .hide-sm { display: none; }
+    .hide-sm, .bp-size .select { display: none; }
     .rv-body { grid-template-columns: 310px 1fr; }
+    .bulk { left: 326px; }
   }
   @media (max-width: 860px) {
     .rv-top { flex-wrap: wrap; }
@@ -712,7 +761,14 @@ const STATUSES = [
     .sidebar.open { transform: none; }
     .sidebar-toggle, .sb-close { display: inline-flex; }
     .filter-panel { left: 8px; right: 8px; width: auto; }
+    .bp-size, .rs-handle { display: none; }
+    .stage { padding-right: 0; }
+    .bulk { left: auto; right: 8px; top: auto; bottom: 8px; }
     .seg-btn[data-bp="tablet"] { display: none; }
     .rv-logo { display: none; }
+  }
+  /* Phones: the team header has more buttons than room. */
+  @media (max-width: 520px) {
+    .review[data-role="team"] #reload-btn, .review[data-role="team"] .theme-switch { display: none; }
   }
 </style>

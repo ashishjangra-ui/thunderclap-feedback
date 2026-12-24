@@ -24,6 +24,11 @@
   var elCache = {};
   var shot = null;      // Promise<{canvas,mark,scale}|null> screenshot of the drafted spot
   var files = [];       // attachments picked in the composer: {file, url}
+  var team = false;     // labels and private/public are only offered to the team
+  var allLabels = [];   // [{name, color}] from the review UI
+  var isPrivate = false;
+  var picked = [];      // label names chosen for the new comment
+  var kept = null;      // what was in the popup when it was closed without posting
 
   function post(msg) { window.parent.postMessage(msg, APP); }
 
@@ -58,19 +63,30 @@
     '.pin.lost{opacity:.65;border-style:dashed}' +
     '.pin.draft{background:#f6c24a;color:#0f1518;animation:pop .18s ease}' +
     '@keyframes pop{from{transform:scale(.4)}to{transform:scale(1)}}' +
-    '.card{position:fixed;width:300px;background:#1a2327;color:#fafafa;border:1px solid #283b43;border-radius:12px;padding:12px;pointer-events:auto;box-shadow:0 18px 50px rgba(0,0,0,.45)}' +
+    '.card{color-scheme:dark;position:fixed;width:300px;background:#1a2327;color:#fafafa;border:1px solid #283b43;border-radius:12px;padding:12px;pointer-events:auto;box-shadow:0 18px 50px rgba(0,0,0,.45)}' +
     '.card[hidden]{display:none}' +
     '.card label{display:block;font:500 11px/1 "DM Mono",ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#abe5b1;margin:2px 0 8px}' +
     'textarea{width:100%;min-height:84px;resize:vertical;background:#0f1518;color:#fafafa;border:1px solid #283b43;border-radius:8px;padding:10px;font-size:14px;line-height:1.45;outline:none}' +
     'textarea:focus{border-color:#abe5b1}' +
-    '.row{display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:10px}' +
-    '.hint{margin-right:auto;font:11px "DM Mono",ui-monospace,monospace;color:#86969d}' +
+    '.row{display:flex;gap:4px;align-items:center;margin-top:8px}.sp{flex:1}' +
+    '.head{display:flex;align-items:center;justify-content:space-between;margin:-4px -4px 4px 0}.card .head label{margin:0}' +
     '.err{color:#f65443;font-size:12px;margin-top:8px}' +
     'button.b{border:0;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer}' +
-    '.b.ghost{background:transparent;color:#adbbc1}.b.ghost:hover{color:#fafafa}' +
-    '.b.go{background:#abe5b1;color:#0c3c30}.b.go:hover{background:#d0edd6}.b.go[disabled]{opacity:.5;cursor:default}' +
-    '.tools{display:flex;align-items:center;gap:6px;margin-top:8px}' +
-    '.clip{border:0;background:transparent;color:#adbbc1;cursor:pointer;padding:4px;border-radius:6px;display:grid;place-items:center}.clip:hover{color:#abe5b1;background:#0f1518}' +
+    '.b.go{display:block;width:100%;margin-top:10px;padding:10px 14px;background:#abe5b1;color:#0c3c30}.b.go:hover{background:#d0edd6}.b.go[disabled]{opacity:.5;cursor:default}' +
+    '.clip{border:0;background:transparent;color:#adbbc1;cursor:pointer;padding:4px;border-radius:6px;display:grid;place-items:center}.clip:hover,.clip[aria-expanded="true"]{color:#abe5b1;background:#0f1518}' +
+    '[hidden]{display:none!important}' +
+    '.vis{display:inline-flex;align-items:center;gap:2px;border:1px solid #283b43;border-radius:8px;padding:2px}' +
+    '.vis button{border:0;background:transparent;color:#adbbc1;font-size:12px;padding:4px 9px;border-radius:6px;cursor:pointer}.vis button:hover{color:#fafafa}' +
+    '.vis button[aria-pressed="true"]{background:#abe5b1;color:#0c3c30;font-weight:600}' +
+    '.vis button[data-v="private"][aria-pressed="true"]{background:#f6c24a;color:#0f1518}' +
+    '.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.chips:empty{display:none}' +
+    '.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid #283b43;background:#0f1518;color:#fafafa;border-radius:999px;padding:3px 6px 3px 8px;font-size:12px;cursor:pointer;max-width:100%}.chip:hover{border-color:#adbbc1}' +
+    '.d{width:9px;height:9px;border-radius:50%;flex:none}' +
+    '.labels{margin-top:8px;border:1px solid #283b43;border-radius:8px;background:#0f1518;padding:6px}' +
+    '.labels input{width:100%;border:0;border-bottom:1px solid #283b43;background:transparent;color:#fafafa;font-size:13px;padding:6px;outline:none}' +
+    '.lb-list{max-height:150px;overflow:auto;margin-top:4px}' +
+    '.lb-list button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:#fafafa;text-align:left;font-size:13px;padding:6px;border-radius:6px;cursor:pointer}.lb-list button:hover,.lb-list button:focus-visible{background:#283b43;outline:none}' +
+    '.lb-list span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lb-list p{margin:0;padding:6px;color:#86969d;font-size:12px}' +
     '.files{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.files:empty{display:none}' +
     '.f{position:relative;width:52px;height:52px;border-radius:8px;border:1px solid #283b43;background:#0f1518;overflow:hidden;display:grid;place-items:center;font:600 10px "DM Mono",ui-monospace,monospace;color:#adbbc1}' +
     '.f img{width:100%;height:100%;object-fit:cover}' +
@@ -86,15 +102,18 @@
     '.mention-list button.on,.mention-list button:hover{background:#283b43}' +
     '</style>' +
     '<div class="hl"></div><div class="pins"></div>' +
-    '<div class="card" hidden><label>New comment</label>' +
+    '<div class="card" hidden><div class="head"><label>New comment</label><button class="clip" data-a="cancel" type="button" title="Discard" aria-label="Discard comment"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>' +
     '<div class="tc" hidden><small>Original</small><div class="orig"></div><small>Your suggestion</small>' +
     '<textarea class="sug" maxlength="5000" aria-label="Suggested text"></textarea><small>Note</small></div>' +
     '<textarea class="note" placeholder="Leave your feedback…" maxlength="5000"></textarea>' +
     '<div class="mention-list" hidden role="listbox"></div>' +
-    '<div class="files"></div>' +
+    '<div class="chips"></div><div class="files"></div>' +
+    '<div class="labels" hidden><input type="text" maxlength="30" placeholder="Search or create a label…" aria-label="Search or create a label" autocomplete="off"><div class="lb-list"></div></div>' +
     '<input type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" hidden>' +
     '<div class="err" hidden></div>' +
-    '<div class="row"><button class="clip" data-a="attach" type="button" title="Attach images or PDF (or paste)" aria-label="Attach files"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.6-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg></button><span class="hint">Ctrl + Enter</span><button class="b ghost" data-a="cancel">Cancel</button><button class="b go" data-a="post">Post</button></div></div>';
+    '<div class="row"><span class="vis" hidden role="group" aria-label="Who can see this"><button type="button" data-v="public" title="Clients can see this">Public</button><button type="button" data-v="private" title="Only your team can see this">Private</button></span><span class="sp"></span>' +
+    '<button class="clip" data-a="labels" type="button" title="Labels" aria-label="Labels" aria-expanded="false" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><path d="M7.8 7.8h.01"/></svg></button>' +
+    '<button class="clip" data-a="attach" type="button" title="Attach images or PDF (or paste)" aria-label="Attach files"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.6-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg></button></div><button class="b go" data-a="post" type="button" title="Ctrl + Enter">Post comment</button></div>';
   document.documentElement.appendChild(host);
 
   var hl = root.querySelector('.hl');
@@ -113,6 +132,86 @@
   var postBtn = card.querySelector('[data-a="post"]');
   var filesBox = card.querySelector('.files');
   var fileInput = card.querySelector('input[type="file"]');
+  var visBox = card.querySelector('.vis');
+  var chipBox = card.querySelector('.chips');
+  var labelBtn = card.querySelector('[data-a="labels"]');
+  var labelBox = card.querySelector('.labels');
+  var labelInput = labelBox.querySelector('input');
+  var labelList = labelBox.querySelector('.lb-list');
+
+  // ---------- labels + private/public (team) ----------
+  var COLORS = { blue: '#a9d6f5', gray: '#cfd4d6', lime: '#cdeb8b', yellow: '#f5e07a', lilac: '#ecc0f4', periwinkle: '#bfcaf6', salmon: '#f7b4ae', mint: '#98e0c1', cyan: '#96e4ec', peach: '#f8cd9c', pink: '#f6b3cf' };
+  function same(a, b) { return a.toLowerCase() === b.toLowerCase(); }
+  function hasLabel(n) { return picked.some(function (x) { return same(x, n); }); }
+  function dot(name) {
+    var l = allLabels.filter(function (x) { return same(x.name, name); })[0];
+    var i = document.createElement('i');
+    i.className = 'd';
+    i.style.background = (l && COLORS[l.color]) || COLORS.gray;
+    return i;
+  }
+  function renderMeta() {
+    visBox.hidden = labelBtn.hidden = !team;
+    visBox.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String((b.dataset.v === 'private') === isPrivate)); });
+    chipBox.textContent = '';
+    picked.forEach(function (n) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip'; b.title = 'Remove label'; b.setAttribute('aria-label', 'Remove label ' + n);
+      b.appendChild(dot(n));
+      b.appendChild(document.createTextNode(n + ' ×'));
+      b.addEventListener('click', function () { toggleLabel(n); });
+      chipBox.appendChild(b);
+    });
+    if (!labelBox.hidden) renderLabels();
+    if (draft) tick(true);
+  }
+  function toggleLabel(n) {
+    if (hasLabel(n)) picked = picked.filter(function (x) { return !same(x, n); });
+    else if (picked.length < 10) picked.push(n);
+    renderMeta();
+  }
+  function renderLabels() {
+    var q = labelInput.value.trim();
+    var names = allLabels.map(function (l) { return l.name; });
+    picked.forEach(function (n) { if (!names.some(function (x) { return same(x, n); })) names.push(n); });
+    var hits = names.filter(function (n) { return n.toLowerCase().indexOf(q.toLowerCase()) !== -1; });
+    labelList.textContent = '';
+    hits.forEach(function (n) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('aria-pressed', String(hasLabel(n)));
+      var t = document.createElement('span'); t.textContent = n;
+      b.appendChild(dot(n)); b.appendChild(t);
+      if (hasLabel(n)) b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#abe5b1" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>');
+      b.addEventListener('click', function () { toggleLabel(n); });
+      labelList.appendChild(b);
+    });
+    if (q && !names.some(function (n) { return same(n, q); })) {
+      var add = document.createElement('button');
+      add.type = 'button'; add.textContent = 'Create “' + q + '”';
+      add.addEventListener('click', function () { labelInput.value = ''; toggleLabel(q); labelInput.focus(); });
+      labelList.appendChild(add);
+    } else if (!hits.length) {
+      var p = document.createElement('p'); p.textContent = 'No labels yet. Type a name to create one.';
+      labelList.appendChild(p);
+    }
+  }
+  function showLabels(on) {
+    labelBox.hidden = !on;
+    labelBtn.setAttribute('aria-expanded', String(on));
+    labelInput.value = '';
+    if (on) { renderLabels(); labelInput.focus(); }
+    if (draft) tick(true);
+  }
+  visBox.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-v]');
+    if (b) { isPrivate = b.dataset.v === 'private'; renderMeta(); }
+  });
+  labelInput.addEventListener('input', renderLabels);
+  labelInput.addEventListener('keydown', function (e) {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); var b = labelInput.value.trim() && labelList.querySelector('button'); if (b) { b.click(); labelInput.value = ''; renderLabels(); } }
+    if (e.key === 'Escape') { e.preventDefault(); showLabels(false); textarea.focus(); }
+  });
 
   // ---------- attachments ----------
   var OK_TYPES = /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/;
@@ -349,6 +448,7 @@
         b.addEventListener('click', function (e) {
           e.preventDefault();
           e.stopPropagation();
+          closeDraft();
           post({ type: 'tc:pin-click', id: p.id });
         });
         pinLayer.appendChild(b);
@@ -437,19 +537,21 @@
     if (mode !== 'comment') return;
     // Let the browser start a text selection, but keep the site's own handlers out of it.
     if (e.type === 'mousedown' || e.type === 'pointerdown') {
+      if (e.type === 'mousedown') {
+        // A press outside an open popup only closes it; it never starts the next comment.
+        // (Presses on the page's own scrollbar don't count.)
+        ignoreClick = !!draft && e.clientX < document.documentElement.clientWidth;
+        if (ignoreClick) closeDraft();
+      }
       if (e.button !== 0) e.preventDefault();
       e.stopImmediatePropagation();
       return;
     }
     if (e.type === 'mouseup') {
       e.stopImmediatePropagation();
-      var picked = selectedText();
-      // A selection replaces an open draft only if nothing has been typed in it yet.
-      if (picked && (!draft || (!textarea.value.trim() && !files.length && !textChange))) {
-        ignoreClick = true;
-        if (draft) clearDraft(true);
-        startTextDraft(picked);
-      }
+      if (ignoreClick) { try { window.getSelection().removeAllRanges(); } catch (err) {} return; }
+      var sel = selectedText();
+      if (sel && !draft) { ignoreClick = true; startTextDraft(sel); }
       return;
     }
     e.preventDefault();
@@ -480,18 +582,19 @@
       e.preventDefault();
       e.stopImmediatePropagation();
       if (ignoreClick) { ignoreClick = false; return; }
+      if (draft) { closeDraft(); return; }
       startDraft(e.clientX, e.clientY);
       return;
     }
     handleLink(e);
   }, true);
 
-  function startTextDraft(picked) {
-    var rects = picked.range.getClientRects();
-    var last = rects.length ? rects[rects.length - 1] : picked.range.getBoundingClientRect();
-    var node = picked.range.commonAncestorContainer;
+  function startTextDraft(sel) {
+    var rects = sel.range.getClientRects();
+    var last = rects.length ? rects[rects.length - 1] : sel.range.getBoundingClientRect();
+    var node = sel.range.commonAncestorContainer;
     var el = node.nodeType === 1 ? node : node.parentElement;
-    textChange = { original: picked.text };
+    textChange = { original: sel.text };
     startDraft(Math.min(window.innerWidth - 4, last.right), last.top + 2, el || document.body, Array.prototype.slice.call(rects));
   }
 
@@ -522,21 +625,47 @@
     hl.style.display = 'none';
     draftEl.style.display = 'block';
     setTextMode(!!textChange);
+    restoreKept();
     card.hidden = false;
     errBox.hidden = true;
+    renderMeta();
     tick(true);
     if (textChange) { sugArea.focus(); sugArea.setSelectionRange(sugArea.value.length, sugArea.value.length); }
-    else textarea.focus();
+    else { textarea.focus(); textarea.setSelectionRange(textarea.value.length, textarea.value.length); }
     // Wait a frame so the hover outline is gone, then grab the screenshot in the background.
     shot = new Promise(function (res) { requestAnimationFrame(function () { res(capture(mark)); }); });
     post({ type: 'tc:drafting', drafting: true });
+  }
+
+  /** Close without posting, keeping what was typed for the next popup on this page. */
+  function closeDraft() {
+    if (!draft || sending) return;
+    var sug = textChange && sugArea.value !== textChange.original ? { original: textChange.original, text: sugArea.value } : (kept && kept.sug) || null;
+    var k = { note: textarea.value, sug: sug, files: files, isPrivate: isPrivate, picked: picked };
+    files = []; // moved, so clearing the popup doesn't throw their previews away
+    clearDraft();
+    kept = k.note.trim() || k.sug || k.files.length || k.isPrivate || k.picked.length ? k : null;
+  }
+  function restoreKept() {
+    if (!kept) return;
+    textarea.value = kept.note;
+    isPrivate = kept.isPrivate;
+    picked = kept.picked;
+    files = kept.files;
+    renderFiles();
+    // A reworded text only fits the text it was written for.
+    if (textChange && kept.sug && kept.sug.original === textChange.original) { sugArea.value = kept.sug.text; kept = null; }
+    else kept = kept.sug ? { note: '', sug: kept.sug, files: [], isPrivate: false, picked: [] } : null;
   }
 
   function clearDraft() {
     draft = null;
     sending = false;
     postBtn.disabled = false;
-    postBtn.textContent = 'Post';
+    postBtn.textContent = 'Post comment';
+    isPrivate = false;
+    picked = [];
+    showLabels(false);
     textarea.value = '';
     sugArea.value = '';
     textChange = null;
@@ -562,13 +691,14 @@
     postBtn.disabled = true;
     postBtn.textContent = 'Posting…';
     errBox.hidden = true;
-    post({ type: 'tc:submit', anchor: draft, body: body, textChange: change, files: files.map(function (f) { return f.file; }) });
+    post({ type: 'tc:submit', anchor: draft, body: body, textChange: change, files: files.map(function (f) { return f.file; }), visibility: isPrivate ? 'private' : 'public', labels: picked });
   }
 
   card.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('[data-a]');
     if (!a) return;
     if (a.dataset.a === 'cancel') clearDraft();
+    if (a.dataset.a === 'labels') showLabels(labelBox.hidden);
     if (a.dataset.a === 'attach') fileInput.click();
     if (a.dataset.a === 'post') submit();
   });
@@ -576,13 +706,13 @@
     e.stopPropagation();
     if (mentionKey(e)) return;
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
-    if (e.key === 'Escape') clearDraft();
+    if (e.key === 'Escape') closeDraft();
   }
   textarea.addEventListener('keydown', onKey);
   sugArea.addEventListener('keydown', function (e) {
     e.stopPropagation();
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
-    if (e.key === 'Escape') clearDraft();
+    if (e.key === 'Escape') closeDraft();
   });
 
   // ---------- @mention autocomplete in the note ----------
@@ -640,7 +770,7 @@
   window.addEventListener('keydown', function (e) {
     var t = e.target;
     if (isOurs(e) || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
-    if (e.key === 'Escape' && draft) { clearDraft(); return; }
+    if (e.key === 'Escape' && draft) { closeDraft(); return; }
     if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'c' || e.key === 'C' || e.key === 'Escape')) {
       post({ type: 'tc:key', key: e.key });
     }
@@ -691,9 +821,14 @@
           if (s) post({ type: 'tc:screenshot', threadId: d.threadId, blob: s.blob, w: s.w, h: s.h });
         }).catch(function () { /* a missing screenshot is not worth an error */ });
         break;
-      case 'tc:draft-cancel': if (draft) clearDraft(); break;
+      case 'tc:draft-close': closeDraft(); break;
+      case 'tc:composer':
+        team = !!d.team;
+        allLabels = Array.isArray(d.labels) ? d.labels.filter(function (l) { return l && typeof l.name === 'string'; }) : [];
+        renderMeta();
+        break;
       case 'tc:draft-error':
-        sending = false; postBtn.disabled = false; postBtn.textContent = 'Post';
+        sending = false; postBtn.disabled = false; postBtn.textContent = 'Post comment';
         errBox.textContent = d.message || 'Could not post. Try again.'; errBox.hidden = false;
         break;
       case 'tc:goto': location.href = proxyUrl(d.path); break;

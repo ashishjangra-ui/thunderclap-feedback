@@ -28,7 +28,7 @@ const STATUS = {
 const STATUS_KEYS = Object.keys(STATUS);
 const PRIORITY = { high: 'High', medium: 'Medium', low: 'Low' };
 const PRIORITY_KEYS = Object.keys(PRIORITY);
-const SORTS = { newest: 'Newest first', oldest: 'Oldest first', priority: 'By priority', page: 'By page', number: 'By number' };
+const SORTS = { newest: 'Newest first', oldest: 'Oldest first', priority: 'By priority', number: 'By number' };
 const BP_LABEL = { desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' };
 const EMPTY_FILTERS = {
   unread: false, read: false, private: false, public: false, team: false, client: false,
@@ -52,12 +52,16 @@ const state = {
   title: '',
   mode: 'comment',
   bp: 'desktop',
+  width: null,          // chosen site width in px; null = fit to screen
   statuses: new Set(Array.isArray(prefs.statuses) ? prefs.statuses.filter((s) => STATUS[s]) : ['open', 'in_progress', 'client_input', 'in_review']),
   sort: SORTS[prefs.sort] ? prefs.sort : 'newest',
   pageOnly: !!prefs.pageOnly,
   search: '',
   filters: { ...EMPTY_FILTERS },
-  collapsed: new Set(),
+  groups: new Map(),    // page → open/closed, once someone has clicked that group
+  navPath: null,        // page order used by next/previous while a comment is open
+  editing: null,        // id of the comment being edited
+  drafting: false,      // the new-comment popup is open on the site
   selecting: false,
   selected: new Set(),
   lastClicked: null,
@@ -122,7 +126,7 @@ async function loadThreads() {
   const { threads, labels } = await call(`/api/canvases/${cfg.canvasId}/threads`);
   state.threads = threads;
   if (labels) state.labels = labels;
-  if (state.ready) toFrame({ type: 'tc:people', names: mentionNames() });
+  if (state.ready) { toFrame({ type: 'tc:people', names: mentionNames() }); syncComposer(); }
   renderAll();
 }
 async function loadTeam() {
@@ -201,6 +205,10 @@ function pinsForPage() {
       selector: t.selector, x_pct: t.x_pct, y_pct: t.y_pct, doc_x: t.doc_x, doc_y: t.doc_y,
     }));
 }
+/** Labels and private/public are team tools, so the popup only offers them to the team. */
+function syncComposer() {
+  toFrame({ type: 'tc:composer', team: isTeam, labels: isTeam ? state.labels : [] });
+}
 function syncPins() {
   if (state.ready) toFrame({ type: 'tc:pins', pins: pinsForPage(), activeId: state.activeId });
 }
@@ -218,7 +226,9 @@ window.addEventListener('message', async (e) => {
       pathLabel.title = state.title;
       loading.hidden = true;
       toFrame({ type: 'tc:mode', mode: state.mode });
+      state.drafting = false;
       toFrame({ type: 'tc:people', names: mentionNames() });
+      syncComposer();
       syncPins();
       renderList();
       if (state.pendingFocus) {
@@ -232,7 +242,11 @@ window.addEventListener('message', async (e) => {
       openThread(d.id, { fromPin: true });
       break;
     case 'tc:submit':
-      createThread(d.anchor, d.body, Array.isArray(d.files) ? d.files : [], d.textChange || null);
+      createThread(d.anchor, d.body, Array.isArray(d.files) ? d.files : [], d.textChange || null, { visibility: d.visibility, labels: d.labels });
+      break;
+    case 'tc:drafting':
+      state.drafting = !!d.drafting;
+      if (d.drafting) closeMenus();
       break;
     case 'tc:screenshot':
       if (d.threadId && d.blob instanceof Blob) {
@@ -263,7 +277,7 @@ frame.addEventListener('load', () => {
 });
 
 // ---------- creating ----------
-async function createThread(anchor, body, files = [], textChange = null) {
+async function createThread(anchor, body, files = [], textChange = null, { visibility, labels } = {}) {
   if (cfg.archived) {
     toFrame({ type: 'tc:draft-error', message: 'This canvas is archived.' });
     return;
@@ -277,9 +291,12 @@ async function createThread(anchor, body, files = [], textChange = null) {
     const client = { ...(await clientInfo()), page_title: state.title };
     const { thread } = await call(`/api/canvases/${cfg.canvasId}/threads`, {
       method: 'POST',
-      body: { anchor, body, client, breakpoint: state.bp, ...author, ...(textChange ? { text_change: textChange } : {}) },
+      body: { anchor, body, client, breakpoint: state.bp, ...author, ...(textChange ? { text_change: textChange } : {}), ...(isTeam ? { visibility, labels } : {}) },
     });
     upsert(thread);
+    state.groups.delete(thread.page_path); // make sure the new comment is in view
+    for (const l of thread.labels) if (!state.labels.some((x) => x.name.toLowerCase() === l.toLowerCase())) state.labels.push({ name: l, color: 'gray' });
+    syncComposer();
     toFrame({ type: 'tc:draft-done', threadId: thread.id, number: thread.number });
     if (!state.statuses.has('open')) { state.statuses.add('open'); savePrefs(); }
     state.activeId = thread.id;
@@ -348,7 +365,6 @@ function sortThreads(arr) {
     oldest: (a, b) => a.created_at - b.created_at,
     number: (a, b) => a.number - b.number,
     priority: (a, b) => prioRank(a) - prioRank(b) || b.created_at - a.created_at,
-    page: (a, b) => (a.page_path === b.page_path ? b.created_at - a.created_at : a.page_path === '/' ? -1 : b.page_path === '/' ? 1 : a.page_path.localeCompare(b.page_path)),
   }[state.sort];
   return arr.sort(by);
 }
@@ -416,7 +432,7 @@ function shortDate(ts) {
   return Date.now() - ts < DAY ? timeAgo(ts) : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
-function itemHtml(t, showPage) {
+function itemHtml(t) {
   const first = firstOf(t);
   const replies = t.comments.length - 1;
   const sel = state.selected.has(t.id);
@@ -441,7 +457,6 @@ function itemHtml(t, showPage) {
         ${replies > 0 ? `<span>${replies} repl${replies === 1 ? 'y' : 'ies'}</span>` : ''}
         ${t.file_count ? `<span class="th-clip" title="${t.file_count} attachment${t.file_count === 1 ? '' : 's'}">${CLIP}${t.file_count}</span>` : ''}
         ${t.labels.map((l) => labelChip(l)).join('')}
-        ${showPage ? `<span class="mono" title="${esc(t.page_path)}">${esc(t.page_path)}</span>` : ''}
       </span>
     </span>
     ${thumb}
@@ -456,13 +471,29 @@ function renderCounts() {
   }
   document.querySelectorAll('.st-chip').forEach((b) => b.setAttribute('aria-pressed', String(state.statuses.has(b.dataset.status))));
   $('status-all').textContent = state.statuses.size === STATUS_KEYS.length ? 'Clear' : 'Select all';
-  $('total-count').textContent = state.threads.length;
+  const total = state.threads.length;
+  $('search').placeholder = `Search ${total} comment${total === 1 ? '' : 's'}…`;
   $('count-badge').textContent = state.threads.filter((t) => t.status !== 'resolved').length;
   const fc = activeFilterCount();
   $('filter-count').hidden = !fc;
   $('filter-count').textContent = fc;
   $('sort-label').textContent = SORTS[state.sort];
   $('page-only').checked = state.pageOnly;
+}
+
+/** [[page, threads]]: the given page first, the rest in the order the current sort puts them. */
+function groupByPage(items, first) {
+  const groups = new Map();
+  if (items.some((t) => t.page_path === first)) groups.set(first, []);
+  for (const t of items) {
+    if (!groups.has(t.page_path)) groups.set(t.page_path, []);
+    groups.get(t.page_path).push(t);
+  }
+  return [...groups];
+}
+/** The page on screen starts open. So does everything while searching or selecting, so no match is hidden. */
+function groupOpen(page, count) {
+  return state.groups.get(page) ?? (count === 1 || page === state.path || state.selecting || !!state.search);
 }
 
 function renderList() {
@@ -483,30 +514,24 @@ function renderList() {
     return;
   }
 
-  if (state.sort === 'page') {
-    const groups = new Map();
-    for (const t of items) {
-      if (!groups.has(t.page_path)) groups.set(t.page_path, []);
-      groups.get(t.page_path).push(t);
-    }
-    list.innerHTML = [...groups].map(([page, arr]) => {
-      const closed = state.collapsed.has(page);
-      return `<button class="grp ${closed ? 'collapsed' : ''}" data-group="${esc(page)}" type="button"><span class="caret"><svg class="ic" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>${esc(pageName(page))}<span class="n">${arr.length}</span></button>
-        ${closed ? '' : arr.map((t) => itemHtml(t, false)).join('')}`;
-    }).join('');
-  } else {
-    list.innerHTML = items.map((t) => itemHtml(t, !state.pageOnly)).join('');
-  }
+  const groups = groupByPage(items, state.path);
+  list.innerHTML = groups.map(([page, arr]) => {
+    const open = groupOpen(page, groups.length);
+    const picked = state.selecting ? arr.filter((t) => state.selected.has(t.id)).length : 0;
+    return `<button class="grp ${open ? '' : 'collapsed'}" data-group="${esc(page)}" type="button" aria-expanded="${open}" title="${esc(page)}"><span class="caret"><svg class="ic" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="grp-name">${esc(pageName(page))}</span><span class="n" aria-label="${arr.length} comment${arr.length === 1 ? '' : 's'}">${picked ? `${picked} of ` : ''}${arr.length}</span></button>
+      ${open ? arr.map((t) => itemHtml(t)).join('') : ''}`;
+  }).join('');
   renderBulk(items);
 }
 
-function visibleIds() { return filtered().map((t) => t.id); }
+/** Ids in the order the list shows them. */
+function visibleIds() { return groupByPage(filtered(), state.path).flatMap(([, arr]) => arr.map((t) => t.id)); }
 
 list.addEventListener('click', (e) => {
   const grp = e.target.closest('.grp');
   if (grp) {
     const p = grp.dataset.group;
-    state.collapsed.has(p) ? state.collapsed.delete(p) : state.collapsed.add(p);
+    state.groups.set(p, grp.classList.contains('collapsed'));
     renderList();
     return;
   }
@@ -537,7 +562,7 @@ $('status-all').addEventListener('click', () => {
 let searchTimer;
 $('search').addEventListener('input', (e) => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { state.search = e.target.value.trim().toLowerCase(); renderAll(); }, 120);
+  searchTimer = setTimeout(() => { if (!state.search) state.groups.clear(); state.search = e.target.value.trim().toLowerCase(); renderAll(); }, 120);
 });
 $('page-only').addEventListener('change', (e) => { state.pageOnly = e.target.checked; savePrefs(); renderList(); });
 
@@ -582,7 +607,7 @@ function renderFilterOptions() {
   set('assignee', option('', 'Anyone', f.assignee) + option('__me', 'Assigned to me', f.assignee) + option('__none', 'Unassigned', f.assignee)
     + state.team.map((u) => option(u.id, u.name, f.assignee)).join(''));
   set('label', option('', 'Any label', f.label) + labels.map((l) => option(l, l, f.label)).join(''));
-  set('page', option('', 'All pages', f.page) + pages.map((p) => option(p, pageName(p), f.page)).join(''));
+  set('page', option('', 'All pages', f.page) + pages.map((p) => option(p, `${pageName(p)} (${state.threads.filter((t) => t.page_path === p).length})`, f.page)).join(''));
   filterPanel.querySelectorAll('input[type=checkbox][data-f]').forEach((i) => { i.checked = !!f[i.dataset.f]; });
   filterPanel.querySelectorAll('select[data-f="time"], select[data-f="device"], select[data-f="priority"], input[type=date][data-f]').forEach((i) => { i.value = f[i.dataset.f] || ''; });
   $('fp-range').hidden = f.time !== 'custom';
@@ -620,7 +645,14 @@ function renderAssignOptions() {
   const el = $('bulk-assign');
   if (!el) return;
   const cur = el.value;
-  el.innerHTML = option('', 'Assign to…', cur) + option('__none', 'Unassign', cur) + state.team.map((u) => option(u.id, u.name, cur)).join('');
+  el.innerHTML = option('', 'Select a person', cur) + option('__none', 'Unassigned', cur) + state.team.map((u) => option(u.id, u.name, cur)).join('');
+}
+
+const visBoxes = [...document.querySelectorAll('[data-bulk-vis]')];
+const bulkVis = () => visBoxes.find((b) => b.checked)?.dataset.bulkVis || '';
+function resetBulk() {
+  ['bulk-status', 'bulk-prio', 'bulk-assign'].forEach((id) => { $(id).value = ''; });
+  visBoxes.forEach((b) => { b.checked = false; });
 }
 
 function renderBulk(items) {
@@ -631,14 +663,10 @@ function renderBulk(items) {
   if (!state.selecting) return;
   const total = items.length;
   const n = state.selected.size;
-  const all = $('bulk-all');
-  all.checked = total > 0 && n === total;
-  all.indeterminate = n > 0 && n < total;
-  all.disabled = total === 0;
-  $('bulk-total').textContent = `(${total})`;
-  $('bulk-count').textContent = `${n} selected`;
-  const anyChange = ['bulk-status', 'bulk-prio', 'bulk-assign', 'bulk-vis', 'bulk-read'].some((id) => $(id).value);
-  $('bulk-apply').disabled = !n || !anyChange;
+  $('bulk-all').textContent = total && n === total ? 'Clear selection' : `Select all ${total}`;
+  $('bulk-all').disabled = !total;
+  $('bulk-count').textContent = `${n} comment${n === 1 ? '' : 's'} selected`;
+  $('bulk-apply').disabled = !n || !(['bulk-status', 'bulk-prio', 'bulk-assign'].some((id) => $(id).value) || bulkVis());
   $('bulk-delete').disabled = !n;
 }
 
@@ -660,19 +688,45 @@ function setSelecting(on) {
   state.selecting = on;
   state.selected.clear();
   state.lastClicked = null;
-  if (on) { closeDetail(); renderAssignOptions(); }
+  if (on) { closeDetail(); renderAssignOptions(); resetBulk(); state.groups.clear(); }
   renderList();
 }
 
 if (isTeam) {
   $('select-btn').addEventListener('click', () => setSelecting(!state.selecting));
   $('bulk-close').addEventListener('click', () => setSelecting(false));
-  $('bulk-all').addEventListener('change', (e) => {
+  $('bulk-all').addEventListener('click', () => {
     // "Select all" = every comment left after status, search, page and filters.
-    state.selected = e.target.checked ? new Set(visibleIds()) : new Set();
+    const ids = visibleIds();
+    state.selected = state.selected.size === ids.length ? new Set() : new Set(ids);
     renderList();
   });
-  ['bulk-status', 'bulk-prio', 'bulk-assign', 'bulk-vis', 'bulk-read'].forEach((id) => $(id).addEventListener('change', () => renderBulk(filtered())));
+  ['bulk-status', 'bulk-prio', 'bulk-assign'].forEach((id) => $(id).addEventListener('change', () => renderBulk(filtered())));
+  // Two boxes, one answer: ticking one clears the other, unticking leaves visibility as it is.
+  visBoxes.forEach((b) => b.addEventListener('change', () => {
+    if (b.checked) visBoxes.forEach((x) => { if (x !== b) x.checked = false; });
+    renderBulk(filtered());
+  }));
+
+  // Drag the popup by its header.
+  const pop = $('bulk');
+  const grip = $('bulk-drag');
+  grip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    e.preventDefault();
+    const r = pop.getBoundingClientRect();
+    const dx = e.clientX - r.left, dy = e.clientY - r.top;
+    const move = (ev) => {
+      pop.style.right = pop.style.bottom = 'auto';
+      pop.style.left = `${Math.max(8, Math.min(window.innerWidth - r.width - 8, ev.clientX - dx))}px`;
+      pop.style.top = `${Math.max(8, Math.min(window.innerHeight - r.height - 8, ev.clientY - dy))}px`;
+    };
+    grip.setPointerCapture(e.pointerId); // keeps the drag going over the site's iframe
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('lostpointercapture', () => grip.removeEventListener('pointermove', move), { once: true });
+  });
+  // A popup dragged to the edge of a big window must not get lost in a smaller one.
+  window.addEventListener('resize', () => ['left', 'top', 'right', 'bottom'].forEach((k) => { pop.style[k] = ''; }));
 
   $('bulk-apply').addEventListener('click', async () => {
     const ids = [...state.selected];
@@ -682,14 +736,13 @@ if (isTeam) {
     if (p) body.priority = p === '__none' ? null : p;
     const a = $('bulk-assign').value;
     if (a) body.assignee_id = a === '__none' ? null : a;
-    if ($('bulk-vis').value) body.visibility = $('bulk-vis').value;
-    if ($('bulk-read').value) body.read = $('bulk-read').value === 'read';
+    if (bulkVis()) body.visibility = bulkVis();
     const btn = $('bulk-apply');
     btn.disabled = true;
     try {
       const { threads } = await call(`/api/canvases/${cfg.canvasId}/bulk`, { method: 'POST', body });
       state.threads = threads;
-      ['bulk-status', 'bulk-prio', 'bulk-assign', 'bulk-vis', 'bulk-read'].forEach((id) => { $(id).value = ''; });
+      resetBulk();
       state.selected.clear();
       toast(`Updated ${ids.length} comment${ids.length === 1 ? '' : 's'}`);
       renderAll();
@@ -840,16 +893,47 @@ function markRead(t) {
   call(`/api/threads/${t.id}/read`, { method: 'POST' }).then((r) => { if (r.read_at) t.read_at = r.read_at; }).catch(() => {});
 }
 
-function openThread(id, { fromPin = false } = {}) {
+/** Keeps the open comment's number in the address bar, so copying the URL links straight to it. */
+function syncUrl(number) {
+  const url = new URL(location.href);
+  if (number) url.searchParams.set('comment', number);
+  else url.searchParams.delete('comment');
+  if (url.href !== location.href) history.replaceState(history.state, '', url);
+}
+
+/** Order for next/previous: the list's order, plus the open comment if the filters now hide it. */
+function navIds() {
+  const items = state.threads.filter((t) => t.id === state.detailId || (state.statuses.has(t.status) && baseFilter(t, { ignorePageOnly: true })));
+  const scope = state.pageOnly ? items.filter((t) => t.id === state.detailId || t.page_path === state.navPath) : items;
+  return groupByPage(sortThreads(scope), state.navPath).flatMap(([, arr]) => arr.map((t) => t.id));
+}
+function stepThread(by) {
+  const ids = navIds();
+  const next = ids[ids.indexOf(state.detailId) + by];
+  if (next) openThread(next, { step: true });
+}
+
+const replyDrafts = new Map(); // unsent reply text per comment, so moving between comments doesn't lose it
+detail.addEventListener('input', (e) => { if (e.target.name === 'body') replyDrafts.set(state.detailId, e.target.value); });
+
+function openThread(id, { fromPin = false, step = false } = {}) {
   const t = state.threads.find((x) => x.id === id);
   if (!t) return;
   if (state.selecting) setSelecting(false);
+  closeLabelPop();
   state.activeId = id;
   state.detailId = id;
+  state.editing = null;
+  // Fixed while stepping: the page on screen changes along the way, and the order must not change with it.
+  if (!step || !state.navPath) state.navPath = step ? t.page_path : state.path;
+  syncUrl(t.number);
   sidebar.classList.add('open');
   markRead(t);
 
-  if (t.breakpoint && t.breakpoint !== state.bp && !fromPin && window.innerWidth > 860) setBreakpoint(t.breakpoint);
+  if (t.breakpoint && t.breakpoint !== state.bp && !fromPin && window.innerWidth > 860) {
+    // Back to the width it was left at, unless that doesn't fit the device it is filed under.
+    setWidth(bpFor(t.viewport_w) === t.breakpoint && t.breakpoint !== 'desktop' ? t.viewport_w : BP_WIDTH[t.breakpoint]);
+  }
 
   if (t.page_path !== state.path) {
     state.pendingFocus = id;
@@ -870,6 +954,8 @@ function closeDetail() {
   closeLabelPop();
   state.detailId = null;
   state.activeId = null;
+  state.editing = null;
+  syncUrl(null);
   detail.hidden = true;
   toFrame({ type: 'tc:active', id: null });
   syncPins();
@@ -928,7 +1014,7 @@ mentionBox.addEventListener('mousedown', (e) => {
   if (b) { e.preventDefault(); pickMentionName(Number(b.dataset.mi)); }
 });
 document.addEventListener('input', (e) => {
-  if (e.target.matches?.('.dt-reply textarea')) { mention.index = 0; showMentionBox(e.target); }
+  if (e.target.matches?.('.dt-reply textarea, .cm-edit textarea')) { mention.index = 0; showMentionBox(e.target); }
 });
 document.addEventListener('keydown', (e) => {
   if (mentionBox.hidden || e.target !== mention.input) return;
@@ -1022,6 +1108,7 @@ function eventParts(e) {
     case 'visibility': return [ACT_EYE, e.to_val === 'private' ? 'made this private' : 'made this public'];
     case 'label_add': return [ACT_TAG, `added the label ${label(e.to_val)}`];
     case 'label_remove': return [ACT_TAG, `removed the label ${label(e.from_val)}`];
+    case 'edited': return [PEN, `edited their comment${e.from_val ? `<span class="ac-old">Before: “${esc(e.from_val.length > 200 ? `${e.from_val.slice(0, 200)}…` : e.from_val)}”</span>` : ''}`];
     case 'reply_deleted': return [ACT_BIN, `deleted a comment by ${b(e.from_val || 'someone')}`];
     default: return ['<i class="st-dot"></i>', 'updated this comment'];
   }
@@ -1065,8 +1152,15 @@ function renderDetail(fresh = false) {
   if (fresh || !detail.querySelector('.dt-comments')) {
     if (typeof clearReplyFiles === 'function' && replyFiles.length) clearReplyFiles();
     detail.innerHTML = `
+      <div class="dt-nav">
+        <button class="btn btn-ghost btn-sm" data-act="close" type="button"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Back</button>
+        <div class="dt-step">
+          <button class="btn btn-ghost btn-sm" data-act="prev" type="button" title="Previous comment" aria-label="Previous comment"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+          <span data-pos></span>
+          <button class="btn btn-ghost btn-sm" data-act="next" type="button" title="Next comment" aria-label="Next comment"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        </div>
+      </div>
       <div class="dt-head">
-        <button class="btn btn-ghost btn-sm" data-act="close" type="button" aria-label="Back"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button>
         <span class="th-num n-${esc(t.status)}" data-num>${t.number}</span>
         <span class="grow"><strong>Comment #${t.number}</strong><span class="mono">${esc(t.page_path)} · ${BP_LABEL[t.breakpoint] || 'Desktop'}</span></span>
         ${isTeam ? `<button class="resolve-btn" data-act="resolve" type="button"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m7.8 12.3 2.9 2.9 5.5-5.7"/></svg></button>
@@ -1084,7 +1178,13 @@ function renderDetail(fresh = false) {
         </div>
       </form>
 `;
+    detail.querySelector('.dt-reply textarea').value = replyDrafts.get(t.id) || '';
   }
+  const ids = navIds();
+  const pos = ids.indexOf(t.id);
+  detail.querySelector('[data-pos]').textContent = `${pos + 1} of ${ids.length}`;
+  detail.querySelector('[data-act="prev"]').disabled = pos <= 0;
+  detail.querySelector('[data-act="next"]').disabled = pos >= ids.length - 1;
   const num = detail.querySelector('[data-num]');
   num.className = `th-num n-${t.status}`;
   const resolve = detail.querySelector('[data-act="resolve"]');
@@ -1100,6 +1200,9 @@ function renderDetail(fresh = false) {
   detail.querySelector('[data-props]').innerHTML = propsHtml(t);
   if (!labelPop.hidden) renderLabelPop();
 
+  // A refresh must not wipe what is being typed into an open edit box.
+  if (state.editing && detail.querySelector('.cm-edit')) return;
+
   const shotHtml = t.screenshot ? `<figure class="dt-shot">
       <button type="button" class="${t.focus ? 'zoomed' : ''}" data-view="${esc(t.screenshot.id)}" aria-label="View full screenshot of comment #${t.number}">
         ${shotImg(t, 16 / 10, `Screenshot of what comment #${t.number} points at`)}</button>
@@ -1113,9 +1216,12 @@ function renderDetail(fresh = false) {
     <div class="cm ${c.is_guest ? 'guest' : ''}">
       <span class="cm-av">${esc(initials(c.author_name))}</span>
       <div>
-        <div class="cm-head"><b>${esc(c.author_name)}</b>${c.is_guest ? '<span class="guest-tag">Client</span>' : ''}<time datetime="${new Date(c.created_at).toISOString()}" title="${new Date(c.created_at).toLocaleString()}">${timeAgo(c.created_at)}</time>
-          ${isTeam ? `<button class="cm-del" data-del="${esc(c.id)}" type="button">Delete</button>` : ''}</div>
-        ${c.body ? `<div class="cm-body">${withMentions(c.body)}</div>` : ''}
+        <div class="cm-head"><b>${esc(c.author_name)}</b>${c.is_guest ? '<span class="guest-tag">Client</span>' : ''}<time datetime="${new Date(c.created_at).toISOString()}" title="${new Date(c.created_at).toLocaleString()}">${timeAgo(c.created_at)}</time>${c.edited_at ? `<span class="cm-edited" title="Edited ${esc(new Date(c.edited_at).toLocaleString())}">(edited)</span>` : ''}
+          ${isTeam ? `<span class="cm-acts">${c.user_id && c.user_id === cfg.user?.id ? `<button class="cm-del" data-edit-cm="${esc(c.id)}" type="button">Edit</button>` : ''}<button class="cm-del" data-del="${esc(c.id)}" type="button">Delete</button></span>` : ''}</div>
+        ${state.editing === c.id
+          ? `<div class="cm-edit"><textarea class="textarea" name="edit" maxlength="5000" aria-label="Edit comment">${esc(c.body)}</textarea>
+              <div><button class="btn btn-ghost btn-sm" type="button" data-act="edit-cancel">Cancel</button><button class="btn btn-primary btn-sm" type="button" data-act="edit-save">Save</button></div></div>`
+          : c.body ? `<div class="cm-body">${withMentions(c.body)}</div>` : ''}
         ${filesHtml(c.files || [])}
       </div>
     </div>`).join('') + activityHtml(t);
@@ -1420,6 +1526,42 @@ async function patchThread(t, body, message) {
   renderAll();
 }
 
+// ---------- editing your own comment ----------
+function stopEdit() {
+  hideMentionBox();
+  state.editing = null;
+  detail.querySelector('.cm-edit')?.remove();
+  renderDetail();
+}
+function startEdit(id) {
+  stopEdit();
+  state.editing = id;
+  renderDetail();
+  const box = detail.querySelector('.cm-edit textarea');
+  if (!box) return;
+  box.style.height = `${Math.min(320, box.scrollHeight + 4)}px`;
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+async function saveEdit() {
+  const id = state.editing;
+  const btn = detail.querySelector('[data-act="edit-save"]');
+  if (!id || !btn || btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const { thread } = await call(`/api/comments/${id}`, { method: 'PATCH', body: { body: detail.querySelector('.cm-edit textarea').value } });
+    upsert(thread);
+    if (state.editing === id) stopEdit();
+    renderAll();
+    toast('Comment updated');
+  } catch (err) { toast(err.message, true); btn.disabled = false; }
+}
+detail.addEventListener('keydown', (e) => {
+  if (e.target.name !== 'edit') return;
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveEdit(); }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stopEdit(); }
+});
+
 detail.addEventListener('click', async (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   const del = e.target.closest('[data-del]')?.dataset.del;
@@ -1432,6 +1574,11 @@ detail.addEventListener('click', async (e) => {
   if (!t) return;
   if (act === 'attach') { detail.querySelector('[data-files]').click(); return; }
   if (e.target.closest('[data-copy-text]')) { copyText(t.suggested_text || ''); toast('New text copied'); return; }
+  if (act === 'prev' || act === 'next') { stepThread(act === 'next' ? 1 : -1); return; }
+  const editCm = e.target.closest('[data-edit-cm]')?.dataset.editCm;
+  if (editCm) { startEdit(editCm); return; }
+  if (act === 'edit-cancel') { stopEdit(); return; }
+  if (act === 'edit-save') { saveEdit(); return; }
   if (act === 'all-activity') { activity.all = true; detail.querySelector('.dt-activity').outerHTML = activityHtml(t); return; }
   if (act === 'labels') { openLabelPop(e.target.closest('[data-act]')); return; }
   if (view) { openLightbox(t, view); return; }
@@ -1503,6 +1650,7 @@ detail.addEventListener('submit', async (e) => {
     const threadId = state.detailId;
     const { thread, comment_id: commentId } = await call(`/api/threads/${threadId}/comments`, { method: 'POST', body: { body, ...author } });
     upsert(thread);
+    replyDrafts.delete(threadId);
     form.body.value = '';
     const pending = replyFiles.map((f) => f.file);
     clearReplyFiles();
@@ -1535,18 +1683,70 @@ function setMode(mode) {
   document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
   frameWrap.classList.toggle('commenting', mode === 'comment');
   modeHint.classList.toggle('fade', mode !== 'comment');
-  if (mode !== 'comment') toFrame({ type: 'tc:draft-cancel' });
+  if (mode !== 'comment') toFrame({ type: 'tc:draft-close' });
   toFrame({ type: 'tc:mode', mode });
   renderList();
 }
 document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 
-function setBreakpoint(bp) {
-  state.bp = bp;
-  frameWrap.dataset.bp = bp;
-  document.querySelectorAll('[data-bp]').forEach((b) => b.classList.toggle('active', b.dataset.bp === bp));
+// The site can be shown at any width. The chosen width decides which device a comment is filed under.
+const BP_WIDTH = { tablet: 768, mobile: 390 };
+const MIN_W = 240, MAX_W = 3840;
+const bpFor = (w) => (!w || w >= 992 ? 'desktop' : w >= 768 ? 'tablet' : 'mobile'); // same cut-offs as Webflow
+const stage = $('stage');
+const widthInput = $('bp-width');
+const preset = $('bp-preset');
+const roomFor = () => stage.clientWidth - (window.innerWidth > 860 ? 40 : 0); // leaves space for the drag handles
+
+function layoutFrame() {
+  const w = state.width;
+  const scale = w ? Math.min(1, roomFor() / w) : 1;
+  stage.classList.toggle('has-size', !!w);
+  frameWrap.classList.toggle('sized', !!w);
+  frameWrap.style.setProperty('--s', scale);
+  frameWrap.style.width = w ? `${w * scale}px` : '';
+  frame.style.width = w ? `${w}px` : '';
+  const shown = w || Math.round(frameWrap.clientWidth);
+  if (document.activeElement !== widthInput) widthInput.value = shown;
+  widthInput.title = scale < 1 ? `Shown at ${Math.round(scale * 100)}% to fit your screen` : '';
 }
-document.querySelectorAll('button[data-bp]').forEach((b) => b.addEventListener('click', () => setBreakpoint(b.dataset.bp)));
+function setWidth(w) {
+  state.width = w ? Math.round(Math.min(MAX_W, Math.max(MIN_W, w))) : null;
+  state.bp = bpFor(state.width);
+  document.querySelectorAll('button[data-bp]').forEach((b) => b.classList.toggle('active', b.dataset.bp === state.bp));
+  const known = !state.width || [...preset.options].some((o) => o.value === String(state.width));
+  preset.value = !known ? 'custom' : String(state.width || '');
+  layoutFrame();
+}
+document.querySelectorAll('button[data-bp]').forEach((b) => b.addEventListener('click', () => setWidth(BP_WIDTH[b.dataset.bp] || null)));
+preset.addEventListener('change', () => setWidth(Number(preset.value) || null));
+widthInput.addEventListener('focus', () => widthInput.select());
+widthInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') widthInput.blur();
+  if (e.key === 'Escape') { widthInput.value = ''; widthInput.blur(); }
+});
+widthInput.addEventListener('blur', () => {
+  const n = parseInt(widthInput.value, 10);
+  const shown = state.width || Math.round(frameWrap.clientWidth);
+  setWidth(n && n !== shown ? n : state.width);
+});
+document.querySelectorAll('[data-rs]').forEach((h) => h.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const dir = Number(h.dataset.rs), x0 = e.clientX, w0 = frameWrap.clientWidth;
+  // Centred, so each pixel dragged changes the width by two and the edge stays under the pointer.
+  const move = (ev) => setWidth(Math.min(roomFor(), w0 + 2 * dir * (ev.clientX - x0)));
+  h.setPointerCapture(e.pointerId);
+  stage.classList.add('resizing');
+  h.addEventListener('pointermove', move);
+  h.addEventListener('lostpointercapture', () => { h.removeEventListener('pointermove', move); stage.classList.remove('resizing'); }, { once: true });
+}));
+new ResizeObserver(layoutFrame).observe(stage);
+
+// Clicking anywhere outside the site closes the new-comment popup too (its text is kept for next time).
+document.addEventListener('pointerdown', (e) => {
+  if (state.drafting && !e.target.closest?.('dialog')) toFrame({ type: 'tc:draft-close' });
+}, true);
 
 $('reload-btn').addEventListener('click', () => toFrame({ type: 'tc:reload' }));
 $('sidebar-toggle').addEventListener('click', () => sidebar.classList.toggle('open'));
@@ -1608,7 +1808,7 @@ setMode('comment');
 setTimeout(() => modeHint.classList.add('fade'), 5000);
 loadFrame(cfg.startPath || '/');
 loadThreads().then(() => {
-  // Links from the Excel export: /app/c/:id?comment=12
+  // Links to one comment (copied from the address bar, or from the Excel export): ?comment=12
   const n = Number(new URLSearchParams(location.search).get('comment'));
   const t = n && state.threads.find((x) => x.number === n);
   if (t) openThread(t.id);
