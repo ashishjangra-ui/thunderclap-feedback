@@ -998,6 +998,65 @@ function leftOnHtml(t) {
     </section>`;
 }
 
+// ---------- activity log ----------
+const ACT_SHORT = 6; // entries shown before "Show all"
+const activity = { id: null, at: 0, events: null, failed: false, open: true, all: false };
+const ACT_TAG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><path d="M7.8 7.8h.01"/></svg>';
+const ACT_USER = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>';
+const ACT_EYE = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>';
+const ACT_BIN = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l.8 12.5h9.4L17.5 7"/></svg>';
+
+/** [icon, what happened] for one entry; text is escaped here. */
+function eventParts(e) {
+  const b = (v) => `<b>${esc(v)}</b>`;
+  const label = (v) => `<b>“${esc(v)}”</b>`;
+  switch (e.type) {
+    case 'created': return [`<span class="ac-av">${esc(initials(e.actor_name))}</span>`, 'created this comment'];
+    case 'status': return [`<i class="st-dot s-${esc(e.to_val)}"></i>`, `changed status from ${b(STATUS[e.from_val] || e.from_val)} to ${b(STATUS[e.to_val] || e.to_val)}`];
+    case 'priority': {
+      const icon = e.to_val ? `<span class="pr-tag pr-${esc(e.to_val)}"><i></i></span>` : '<i class="st-dot"></i>';
+      if (!e.to_val) return [icon, `cleared the priority (was ${b(PRIORITY[e.from_val] || e.from_val)})`];
+      return [icon, e.from_val ? `changed priority from ${b(PRIORITY[e.from_val] || e.from_val)} to ${b(PRIORITY[e.to_val] || e.to_val)}` : `set priority to ${b(PRIORITY[e.to_val] || e.to_val)}`];
+    }
+    case 'assignee': return [ACT_USER, e.to_val ? `assigned this to ${b(e.to_val)}` : `unassigned ${b(e.from_val || 'this')}`];
+    case 'visibility': return [ACT_EYE, e.to_val === 'private' ? 'made this private' : 'made this public'];
+    case 'label_add': return [ACT_TAG, `added the label ${label(e.to_val)}`];
+    case 'label_remove': return [ACT_TAG, `removed the label ${label(e.from_val)}`];
+    case 'reply_deleted': return [ACT_BIN, `deleted a comment by ${b(e.from_val || 'someone')}`];
+    default: return ['<i class="st-dot"></i>', 'updated this comment'];
+  }
+}
+
+function activityHtml(t) {
+  const list = activity.id === t.id ? activity.events : null;
+  let body = `<p class="ac-note">${activity.failed ? 'Could not load the activity.' : 'Loading…'}</p>`;
+  if (list) {
+    const shown = activity.all ? list : list.slice(0, ACT_SHORT);
+    body = `<ol>${shown.map((e) => {
+      const [icon, text] = eventParts(e);
+      const d = new Date(e.created_at);
+      return `<li><span class="ac-ic">${icon}</span><span class="ac-tx"><b>${esc(e.actor_name)}</b>${e.is_guest ? ' <span class="guest-tag">Client</span>' : ''} ${text}</span><time datetime="${d.toISOString()}" title="${esc(d.toLocaleString())}">${timeAgo(e.created_at)}</time></li>`;
+    }).join('')}</ol>${list.length > shown.length ? `<button type="button" class="btn btn-ghost btn-sm" data-act="all-activity">Show all ${list.length}</button>` : ''}`;
+  }
+  return `<details class="dt-activity" ${activity.open ? 'open' : ''}><summary><span>Activity</span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>${body}</details>`;
+}
+
+/** Fetches the log when a comment is opened, and again whenever that comment has changed. */
+async function loadActivity(t) {
+  if (activity.id === t.id && activity.at === t.updated_at) return;
+  if (activity.id !== t.id) { activity.events = null; activity.all = false; }
+  const { id, updated_at: at } = t;
+  Object.assign(activity, { id, at, failed: false });
+  let events = null;
+  try { ({ events } = await call(`/api/threads/${id}/activity`)); } catch { /* shown below */ }
+  if (activity.id !== id || activity.at !== at) return; // another comment or a newer change took over
+  if (events) activity.events = events;
+  else { activity.failed = true; activity.at = 0; }
+  const el = detail.querySelector('.dt-activity');
+  if (el && state.detailId === id) el.outerHTML = activityHtml(t);
+}
+detail.addEventListener('toggle', (e) => { if (e.target.matches?.('.dt-activity')) activity.open = e.target.open; }, true);
+
 function renderDetail(fresh = false) {
   const t = state.threads.find((x) => x.id === state.detailId);
   if (!t) { detail.hidden = true; return; }
@@ -1059,7 +1118,8 @@ function renderDetail(fresh = false) {
         ${c.body ? `<div class="cm-body">${withMentions(c.body)}</div>` : ''}
         ${filesHtml(c.files || [])}
       </div>
-    </div>`).join('');
+    </div>`).join('') + activityHtml(t);
+  loadActivity(t);
 }
 
 function filesHtml(files) {
@@ -1372,6 +1432,7 @@ detail.addEventListener('click', async (e) => {
   if (!t) return;
   if (act === 'attach') { detail.querySelector('[data-files]').click(); return; }
   if (e.target.closest('[data-copy-text]')) { copyText(t.suggested_text || ''); toast('New text copied'); return; }
+  if (act === 'all-activity') { activity.all = true; detail.querySelector('.dt-activity').outerHTML = activityHtml(t); return; }
   if (act === 'labels') { openLabelPop(e.target.closest('[data-act]')); return; }
   if (view) { openLightbox(t, view); return; }
   if (unfile !== undefined) {
@@ -1450,8 +1511,7 @@ detail.addEventListener('submit', async (e) => {
       const latest = await uploadAll(threadId, commentId, pending);
       if (latest) { upsert(latest); renderAll(); }
     }
-    const box = detail.querySelector('.dt-comments');
-    box.scrollTop = box.scrollHeight;
+    [...detail.querySelectorAll('.dt-comments .cm')].at(-1)?.scrollIntoView({ block: 'nearest' }); // the activity log sits below it
   } catch (err) { toast(err.message, true); }
   btn.disabled = false;
 });

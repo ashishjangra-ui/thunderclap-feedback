@@ -80,7 +80,11 @@ export const DELETE = handler(async ({ url, locals }) => {
   requireTeamMember(locals);
   const name = cleanLabelName(url.searchParams.get('name'));
   const t = now();
-  const [, upd] = await env.DB.batch([
+  const [, , upd] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO thread_events (thread_id, user_id, actor_name, type, from_val, created_at)
+       SELECT id, ?, ?, 'label_remove', ?, ? FROM threads WHERE ${HAS}`
+    ).bind(locals.user.id, locals.user.name, name, t, name),
     env.DB.prepare('DELETE FROM labels WHERE name = ?').bind(name),
     env.DB.prepare(
       `UPDATE threads SET updated_at = ?, labels = (

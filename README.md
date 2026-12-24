@@ -36,6 +36,8 @@ Team / client browser
   priority. The team sets both; clients can see them.
 - **Screenshots** dim the page and outline the exact element or text a comment is about.
 - **Comment left on:** page, browser, OS and screen size of each comment (team only).
+- **Activity log:** every comment lists who changed its status, priority, assignee, visibility or labels, and
+  when. Clients see only created, status, priority and label entries.
 - **Excel export:** download all comments, or just the filtered list, as .xlsx, with the screenshot and up to
   three attached images per comment inside the rows (can be switched off).
 - **Password reset:** "Forgot password?" on the login page emails a one-time link (1 hour).

@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { handler, json, readJson, str, num, randomId, now, normPath, HttpError } from '../../../../lib/util.js';
 import { canvasAccess, viewer } from '../../../../lib/access.js';
 import { listThreads, getThread } from '../../../../lib/threads.js';
+import { eventStmt } from '../../../../lib/activity.js';
 import { labelsForCanvas } from '../../../../lib/labels.js';
 
 const BREAKPOINTS = new Set(['desktop', 'tablet', 'mobile']);
@@ -78,6 +79,7 @@ export const POST = handler(async ({ params, request, locals }) => {
       `INSERT INTO comments (id, thread_id, user_id, author_name, author_email, is_guest, body, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(randomId(), threadId, author.userId, author.name, author.email, author.guest, text, t),
+    eventStmt(env.DB, threadId, author, 'created', t),
     ...(author.userId
       ? [env.DB.prepare('INSERT OR REPLACE INTO thread_reads (user_id, thread_id, read_at) VALUES (?, ?, ?)').bind(author.userId, threadId, t)]
       : []),

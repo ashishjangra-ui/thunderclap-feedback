@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { handler, json, readJson, now, HttpError } from '../../../../lib/util.js';
 import { canvasAccess, requireTeam } from '../../../../lib/access.js';
 import { listThreads, workflowFields, updateClause } from '../../../../lib/threads.js';
+import { changeStmts } from '../../../../lib/activity.js';
 import { purgeFiles } from '../../../../lib/files.js';
 
 const MAX = 2000;
@@ -31,6 +32,7 @@ export const POST = handler(async ({ params, request, locals }) => {
     const fields = await workflowFields(env.DB, b, canvas);
     if (Object.keys(fields).length) {
       const { sql, vals } = updateClause(fields, t);
+      stmts.push(...changeStmts(env.DB, fields, locals.user, t, scope, [canvas.id, idList]));
       stmts.push(env.DB.prepare(`UPDATE threads SET ${sql} WHERE ${scope}`).bind(...vals, canvas.id, idList));
     }
     if (b.read === true) {
