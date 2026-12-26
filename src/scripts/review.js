@@ -925,6 +925,7 @@ function openThread(id, { fromPin = false, step = false } = {}) {
   if (!step || !state.navPath) state.navPath = step ? t.page_path : state.path;
   syncUrl(t.number);
   sidebar.classList.add('open');
+  showSidebar(true);
   markRead(t);
 
   if (t.breakpoint && t.breakpoint !== state.bp && !fromPin && window.innerWidth > 860) {
@@ -1748,6 +1749,27 @@ document.addEventListener('pointerdown', (e) => {
 $('reload-btn').addEventListener('click', () => toFrame({ type: 'tc:reload' }));
 $('sidebar-toggle').addEventListener('click', () => sidebar.classList.toggle('open'));
 $('sidebar-close').addEventListener('click', () => sidebar.classList.remove('open'));
+
+// Desktop: hide the sidebar to give the site the full width. Only the button's choice is remembered.
+const collapseBtn = $('sidebar-collapse');
+const review = sidebar.closest('.review');
+function showSidebar(on) {
+  review.classList.toggle('no-sidebar', !on);
+  const label = on ? 'Hide sidebar' : 'Show sidebar';
+  collapseBtn.title = label;
+  collapseBtn.setAttribute('aria-label', label);
+  collapseBtn.setAttribute('aria-expanded', String(on));
+}
+showSidebar(!review.classList.contains('no-sidebar'));
+collapseBtn.addEventListener('click', () => {
+  const on = review.classList.contains('no-sidebar');
+  if (!on) {
+    closeMenus();
+    if (state.selecting) setSelecting(false);
+  }
+  showSidebar(on);
+  try { localStorage.setItem('tc_sidebar', on ? 'shown' : 'hidden'); } catch { /* private mode */ }
+});
 
 document.addEventListener('keydown', (e) => {
   const t = e.target;

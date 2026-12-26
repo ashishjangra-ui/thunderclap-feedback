@@ -52,11 +52,18 @@ const SIZES = [
 ];
 ---
 <div class="review" data-role={role}>
+  <script is:inline>
+    // Before first paint, so a hidden sidebar doesn't flash open.
+    try { if (localStorage.getItem('tc_sidebar') === 'hidden') document.currentScript.parentElement.classList.add('no-sidebar'); } catch (e) {}
+  </script>
   <header class="rv-top">
     <div class="rv-left">
       <button class="btn btn-ghost btn-sm sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Show comments">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
         <span id="count-badge">0</span>
+      </button>
+      <button class="btn btn-ghost btn-sm sidebar-collapse" id="sidebar-collapse" type="button" title="Hide sidebar" aria-label="Hide sidebar" aria-controls="sidebar" aria-expanded="true">
+        <svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
       </button>
       {isTeam
         ? <a class="btn btn-ghost btn-sm home" href="/app" title="Home: all canvases" aria-label="Home: all canvases"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10.5 9-7.5 9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg></a>
@@ -746,6 +753,7 @@ const SIZES = [
     .rv-word { display: inline-block; }
     .rv-word::first-letter { text-transform: uppercase; }
   }
+  @media (min-width: 861px) and (max-width: 1320px) { .rv-logo { width: 90px; height: auto; } }
   @media (max-width: 1250px) {
     .rv-top { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; }
     .rv-left, .rv-center { display: contents; }
@@ -758,8 +766,14 @@ const SIZES = [
     .review { grid-template-columns: 310px minmax(0, 1fr); }
     .bulk { left: 326px; }
   }
+  /* Hidden with the desktop button. It keeps its size off screen, so the list stays where it was scrolled to. */
+  @media (min-width: 861px) {
+    .review.no-sidebar { grid-template-columns: 0 minmax(0, 1fr); }
+    .no-sidebar .sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: 340px; transform: translateX(-100%); visibility: hidden; }
+  }
   @media (max-width: 860px) {
     .review { grid-template-columns: minmax(0, 1fr); }
+    .sidebar-collapse { display: none; }
     .rv-top { grid-area: 1 / 1; }
     .stage { grid-area: 2 / 1; }
     .sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: min(380px, 100%); z-index: 40; transform: translateX(-100%); transition: transform .25s ease; box-shadow: var(--shadow); }
